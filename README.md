@@ -1,5 +1,16 @@
 # Codex Hub
 
+## Bisqwitt Hub: zentrale Browser-Anmeldung
+
+Die Startseite ist ein eigener Dienst im Projektverzeichnis `C:\workspace\bisqwitt-hub`. Codex Hub akzeptiert weiterhin ausschliesslich `codex-hub.bisqwitt.dev`.
+
+Sobald die eigenständige Lobby unter https://bisqwitt.dev/ erreichbar ist:
+
+- Das gleiche zufällige `BISQWITT_SSO_SECRET` (64 Hex-Zeichen, nicht dein Zugangscode) im Codex-Hub-Service hinterlegen.
+- `BISQWITT_SSO_ENABLED=1` setzen und neu deployen.
+- Die Lobby prüft den Zugangscode zentral. Codex Hub tauscht ein kurzlebiges, einmaliges Ticket serverseitig über HTTPS ein und prüft jede Browser-Sitzung zentral. Abmelden in beiden Diensten widerruft den gemeinsamen Login. API-Tokens bleiben unabhängig.
+- Ohne die Aktivierungsvariable bleibt die vorherige Anmeldung verfügbar. Das bestehende Volume und die ChatGPT-CLI-Anmeldung werden nicht geändert. Bei Ausfall der Lobby werden SSO-Anfragen abgelehnt.
+
 ## Railway unter codex-hub.bisqwitt.dev
 
 Den Dienst aus dem Dockerfile bauen, ein einzelnes Volume unter `/data` einhängen und die Domain auf Port 8080 leiten. Der Dienst akzeptiert ausser dem Healthcheck nur den konfigurierten HTTPS-Host. Eine Instanz betreiben. Für einen anderen Host den Wert von `publicHost` und den Hosting-Test anpassen.
@@ -12,9 +23,45 @@ gosu node codex login --device-auth
 gosu node codex login status
 ```
 
-Den ersten Wert nur im Passwortmanager speichern und im Browser einfügen. Die folgenden Befehle verbinden die CLI einmalig mit dem eigenen ChatGPT-Konto. Falls die Shell CODEX_HOME nicht übernimmt, zuvor `export CODEX_HOME=/data/codex HOME=/home/node` setzen. Niemals Codes ins Git-Repository, in Logs oder den Chat kopieren. Für einen neuen Hub-Code die Datei als root umbenennen und den Dienst neu starten. API-Tokens separat widerrufen.
+Den ersten Wert nur im Passwortmanager speichern und im Browser einfügen. Die folgenden Befehle verbinden die CLI einmalig mit dem eigenen ChatGPT-Konto. Falls die Shell CODEX_HOME nicht übernimmt, zuvor `export CODEX_HOME=/data/codex HOME=/home/node` setzen. Niemals Codes ins Git-Repository, in Logs oder den Chat kopieren. Für ein eigenes, einzigartiges Passwort (20 bis 256 Zeichen) im privaten Railway-Terminal als root ausführen:
+
+```sh
+node /app/password.mjs
+```
+
+Das Passwort wird verdeckt abgefragt und nur nach Bestätigung in der privaten Datei auf dem Volume gespeichert. Danach den Railway-Service neu starten. Bestehende Browser-Sitzungen verfallen beim Neustart; API-Tokens separat widerrufen.
 
 Als erstes Projekt `/data/projects/start` hinzufügen. Git-Repositories im Railway-Terminal als Benutzer node unter `/data/projects` klonen. Der Server hat keinen Zugriff auf lokale Windows-Ordner. Nur eigene, vertrauenswürdige Projekte verwenden. Das Volume enthält sensible Daten inklusive Codex-Anmeldung und Gesprächsverlauf. Der Codex-Prozess läuft im selben Container wie der Hub. Bei nicht verfügbarer Linux-Sandbox keine unsicheren Ausführungsoptionen setzen.
+
+## Codex-Ausführung auf Railway Sandbox (VM)
+
+Normale Railway-Service-Container können die für Codex notwendige Linux-Sandbox nicht starten. Der Webdienst und die Datenbank bleiben dort; Codex, Git-Diff und die Projektordner befinden sich in einer separaten Railway-VM. Die VM verwendet einen unprivilegierten Benutzer. Die interne Codex-Sandbox bleibt aktiviert. Die Verbindung erfolgt über die dokumentierte Railway Sandbox HTTP API. Kein öffentlicher Port und keine Railway-Zugangsdaten in der VM erforderlich.
+
+1. Im selben Railway-Projekt und Environment wie Codex Hub unter Settings → Tokens einen Project-Token erstellen. Den Token nicht in Befehls-History, Git oder Chat schreiben.
+2. Für Hobby/Pro im lokalen Codex-Hub-Ordner einmal das Railway SDK installieren, den Project-Token als temporäre Umgebungsvariable setzen und die VM einrichten. Das Skript erstellt eine kostenpflichtige VM mit automatischem Schlaf nach fünf Minuten Inaktivität, ohne automatische Disk-Löschung. Es überträgt nur die notwendigen Worker-Dateien:
+
+   ```powershell
+   npm install --no-save --package-lock=false railway
+   $secret = Read-Host "Railway Project-Token" -AsSecureString
+   $env:RAILWAY_TOKEN = [System.Net.NetworkCredential]::new("", $secret).Password
+   node provision-sandbox.mjs --create
+   Remove-Item Env:RAILWAY_TOKEN
+   $secret.Dispose()
+   ```
+
+   Falls das Setup nach der Erstellung fehlschlägt, mit demselben Token `node provision-sandbox.mjs --resume <Sandbox-ID>` ausführen. Dadurch wird keine weitere VM erstellt.
+
+3. Die ausgegebene Sandbox-ID notieren. Mit `railway sandbox ssh --id <Sandbox-ID>` verbinden. Codex **in der VM**, nicht im normalen Service, anmelden:
+
+   ```sh
+   runuser -u codex-worker -- env HOME=/home/codex-worker CODEX_HOME=/home/codex-worker/.codex PATH=/opt/codex-worker/bin:/usr/bin:/bin /opt/codex-worker/node_modules/.bin/codex login --device-auth
+   runuser -u codex-worker -- env HOME=/home/codex-worker CODEX_HOME=/home/codex-worker/.codex PATH=/opt/codex-worker/bin:/usr/bin:/bin /opt/codex-worker/node_modules/.bin/codex login status
+   ```
+
+4. Am normalen Codex-Hub-Service die Variablen `CODEX_RAILWAY_SANDBOX_ID` und `CODEX_RAILWAY_PROJECT_TOKEN` setzen, dann die neue Hub-Version deployen. Railway stellt `RAILWAY_ENVIRONMENT_ID` automatisch bereit. Die Variablen immer gemeinsam setzen. Der Project-Token bleibt im Webdienst; er wird weder an Codex noch an die VM gesendet. Keine Tokens im Chat teilen.
+5. SSH schliessen und den Hub mit dem vorhandenen Projekt `/data/projects/start` testen. Vorhandene Projekte mit diesem Pfad auf dem Service-Volume werden nicht automatisch zur VM kopiert. Repositories als codex-worker in der VM unter `/data/projects` klonen. Die VM schläft, wenn sie nicht verwendet wird; der nächste API-Auftrag weckt sie. Eine VM-Löschung löscht ihren Inhalt. Projekte unabhängig in Git sichern. Ein Stopp sendet ein Abbruchsignal an Railway; bei Netzwerkfehlern ist ein sofortiger Stopp nicht garantiert, und bereits ausgeführte Änderungen bleiben bestehen.
+
+Die Einrichtung wurde lokal mit simulierten API-Antworten getestet. Die tatsächliche Railway-API-Verbindung muss nach dem Deployment überprüft werden.
 
 ## Lokal verwenden
 

@@ -6,13 +6,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createHub} from '../server.mjs';
+import {validPassword,replacePassword} from '../password.mjs';
 
 test('hosted hub requires the exact HTTPS origin and a valid code, and confines projects',async t=>{
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'hosting-'));
  const workspace=path.join(directory,'projects');
  const folder=path.join(workspace,'start');
  fs.mkdirSync(folder,{recursive:true});
- const code='a'.repeat(64),host='codex-hub.bisqwitt.dev';
+ const code='Test password with ! & 123',host='codex-hub.bisqwitt.dev';
  const hub=createHub({directory,workspace,passcode:code});
  hub.listen(0,'127.0.0.1');await once(hub,'listening');
  t.after(async()=>{hub.close();await once(hub,'close');fs.rmSync(directory,{recursive:true,force:true})});
@@ -38,4 +39,24 @@ test('hosted hub requires the exact HTTPS origin and a valid code, and confines 
  assert.equal((await call('/state',undefined,h)).status,401);
  for(let i=0;i<10;i++)await call('/login',{code:'incorrect'});
  assert.equal((await call('/login',{code},{})).status,429);
+});
+
+test('password rotation accepts a long non-hex password and preserves the old file on invalid input',t=>{
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'password-'));
+ t.after(()=>{fs.unlinkSync(path.join(directory,'login-code'));fs.rmdirSync(directory)});
+ const file=path.join(directory,'login-code');
+ const old='a'.repeat(64),custom='Test password with ! & 123';
+ fs.writeFileSync(file,old+'\n');
+ assert.ok(validPassword(old));
+ assert.ok(validPassword(custom));
+ for(const invalid of ['short',' '+custom,custom+'\n',custom+'\0','a'.repeat(257)]){
+   assert.equal(validPassword(invalid),false);
+   assert.throws(()=>replacePassword(file,invalid,invalid));
+   assert.equal(fs.readFileSync(file,'utf8'),old+'\n');
+ }
+ assert.throws(()=>replacePassword(file,custom,'different'));
+ assert.equal(fs.readFileSync(file,'utf8'),old+'\n');
+ replacePassword(file,custom,custom);
+ assert.equal(fs.readFileSync(file,'utf8'),custom+'\n');
+ if(process.platform!=='win32')assert.equal(fs.statSync(file).mode&0o777,0o600);
 });

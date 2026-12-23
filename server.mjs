@@ -6,6 +6,9 @@ import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {execFile,execFileSync} from 'node:child_process';
 import {execute,testInput} from './worker.mjs';
 import {requireValue as check,clean} from './validation.mjs';
+import {validPassword} from './password.mjs';
+import {createSsoClient} from './sso-client.mjs';
+import {createSandboxWorker} from './sandbox-client.mjs';
 
 const random=(n=32)=>randomBytes(n).toString('hex');
 const hash=s=>createHash('sha256').update(s).digest('hex');
@@ -21,15 +24,17 @@ async function read(req){
 }
 
 export const publicHost='codex-hub.bisqwitt.dev';
-export function createHub({directory,passcode,worker=execute,workspace=null}){
+export function createHub({directory,passcode,worker=execute,workspace=null,remoteWorkspace=false,ssoSecret=null,ssoFetch=fetch,ssoClock=Date.now}){
   const online=workspace!==null;
-  const root=online?fs.realpathSync(workspace):null;
+  if(ssoSecret&&!online)throw Error('SSO requires hosted mode.');
+  const paths=remoteWorkspace?path.posix:path;
+  const root=online?(remoteWorkspace?paths.resolve(workspace):fs.realpathSync(workspace)):null;
   function allowed(folder){
     if(!online)return true;
-    const rel=path.relative(root,folder);
-    return !!rel&&!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);
+    const rel=paths.relative(root,folder);
+    return !!rel&&!paths.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+paths.sep);
   }
-  check(passcode?.length>=20,'Ein langer Zugangscode ist erforderlich.');
+  check(validPassword(passcode),'Ein gueltiges Passwort mit 20 bis 256 Zeichen ist erforderlich.');
   fs.mkdirSync(directory,{recursive:true,mode:0o700});
   const db=new DatabaseSync(path.join(directory,'hub.sqlite'));
   db.exec(`CREATE TABLE IF NOT EXISTS tokens(id TEXT PRIMARY KEY,label TEXT,scope TEXT,hash TEXT UNIQUE,created INTEGER);
@@ -47,6 +52,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null}){
     if(!entry||entry.until<now())limits.set(id,{until:now()+60000,count:1});
     else check(++entry.count<=n,'Zu viele Anfragen. Bitte kurz warten.',429);
   }
+  const sso=ssoSecret?createSsoClient({hubHost:publicHost,check,secret:ssoSecret,fetchAuth:ssoFetch,clock:ssoClock}):null;
   async function pump(){
     if(running||closing||!queue.length)return;
     const job=running=queue.shift();
@@ -97,10 +103,12 @@ export function createHub({directory,passcode,worker=execute,workspace=null}){
       }
       const url=req.url, post=req.method==='POST';
       check(post||req.method==='GET','Methode nicht erlaubt.',405);
+      if(sso&&await sso.navigation(req,res,url))return;
       if(!post&&Object.hasOwn(pages,url)){
         const [file,type]=pages[url];
         res.setHeader('Content-Type',type+'; charset=utf-8');
-        return res.end(fs.readFileSync(new URL(file,import.meta.url)));
+        const contents=fs.readFileSync(new URL(file,import.meta.url));
+        return res.end(sso&&url==='/'?contents.toString('utf8').replace('<body>','<body data-sso="true">'):contents);
       }
       if(url.startsWith('/v1/')||url==='/api/generate'){
         const token=req.headers.authorization?.match(/^Bearer (cx_[a-f0-9]{64})$/)?.[1];
@@ -128,7 +136,12 @@ export function createHub({directory,passcode,worker=execute,workspace=null}){
       if(post)check(req.headers.origin===(online?'https://':'http://')+host,'Ungültige Herkunft.',403);
       // Cookies are shared across localhost ports. Use an origin-specific session.
       const sid=hash(req.headers['x-hub-session']||'');
-      if(post&&url==='/login'){
+      if(sso){
+        check(url!=='/login','Anmeldung über bisqwitt.dev.',403);
+        check(await sso.authenticated(req),'Anmeldung erforderlich.',401);
+        if(post&&url==='/logout'){await read(req);await sso.logout(req,res);return reply({ok:true})}
+      }
+      if(!sso&&post&&url==='/login'){
         limit('login',12);
         const b=await read(req);
         check(typeof b.code==='string'&&same(b.code.trim(),passcode),'Zugangscode prüfen.',401);
@@ -138,7 +151,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null}){
         sessions.set(hash(s),now()+8*3600000);
         return reply({session:s});
       }
-      check(sessions.get(sid)>now(),'Anmeldung erforderlich.',401);
+      if(!sso)check(sessions.get(sid)>now(),'Anmeldung erforderlich.',401);
       if(!post&&url==='/state')return reply({
         projects:all('SELECT * FROM projects ORDER BY rowid DESC'),
         tokens:all('SELECT id,label,scope,created FROM tokens ORDER BY created DESC'),
@@ -152,7 +165,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null}){
       const b=await read(req);
       if(url==='/logout'){sessions.delete(sid);return reply({ok:true})}
       if(url==='/status'){
-        const status=await worker({kind:'status'},AbortSignal.timeout(15000),()=>{});
+        const status=await worker({kind:'status'},AbortSignal.timeout(remoteWorkspace?120000:15000),()=>{});
         return reply({status});
       }
       if(url==='/tokens'){
@@ -168,19 +181,28 @@ export function createHub({directory,passcode,worker=execute,workspace=null}){
       }
       if(url==='/project'){
         const folder=clean(b.folder,1000);
-        check(path.isAbsolute(folder)&&!folder.startsWith('\\\\')&&fs.existsSync(folder)&&fs.statSync(folder).isDirectory(),'Lokalen absoluten Ordnerpfad eingeben.');
-        const real=fs.realpathSync(folder);
+        let real;
+        if(remoteWorkspace){
+          check(paths.isAbsolute(folder)&&allowed(folder),'Absoluten Projektordner auf der Railway-VM eingeben.');
+          try{real=await worker({kind:'project',directory:folder},AbortSignal.timeout(120000),()=>{})}
+          catch{check(false,'Projektordner auf der Railway-VM nicht verfuegbar.')}
+          check(typeof real==='string'&&paths.isAbsolute(real),'Projektordner ungueltig.');
+        }else{
+          check(path.isAbsolute(folder)&&!folder.startsWith('\\\\')&&fs.existsSync(folder)&&fs.statSync(folder).isDirectory(),'Lokalen absoluten Ordnerpfad eingeben.');
+          real=fs.realpathSync(folder);
+        }
         check(allowed(real),'Wähle einen Unterordner im Projektverzeichnis.',403);
-        check(real!==path.parse(real).root && !one('SELECT 1 FROM projects WHERE folder=?',real),'Ordner ungültig oder bereits vorhanden.');
+        check(real!==paths.parse(real).root && !one('SELECT 1 FROM projects WHERE folder=?',real),'Ordner ungültig oder bereits vorhanden.');
         const id=random(12);
         run('INSERT INTO projects VALUES(?,?,?)',id,clean(b.name,70),real);
         return reply({id},201);
       }
       if(url==='/cancel'){cancel(b.id);return reply({ok:true})}
       const p=one('SELECT * FROM projects WHERE id=?',String(b.project||''));
-      check(p&&allowed(p.folder)&&fs.realpathSync(p.folder)===p.folder,'Projektordner prüfen.');
+      check(p&&allowed(p.folder)&&(remoteWorkspace||fs.realpathSync(p.folder)===p.folder),'Projektordner prüfen.');
       if(url==='/diff'){
         try{
+          if(remoteWorkspace)return reply({diff:await worker({kind:'diff',directory:p.folder},AbortSignal.timeout(120000),()=>{})});
           const git=(...args)=>execFileSync('git',['-c','core.fsmonitor=false',...args],{cwd:p.folder,encoding:'utf8',windowsHide:true,timeout:8000,stdio:['ignore','pipe','pipe']});
           return reply({diff:git('status','--short')+'\n'+git('diff','--no-ext-diff','--no-textconv','HEAD','--')});
         }catch{check(false,'Git-Diff nicht verfügbar. Prüfe Repository und Grösse.')}
@@ -205,8 +227,16 @@ if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename&&proces
   if(process.env.RAILWAY_VOLUME_MOUNT_PATH!=='/data')throw Error('Volume /data erforderlich');
   const passcode=fs.readFileSync(0,'utf8').trim();
   fs.closeSync(0);
-  if(!/^[a-f0-9]{64}$/.test(passcode))throw Error('Zugangscode fehlt');
-  const app=createHub({passcode,directory:'/data/state',workspace:'/data/projects'});
+  if(!validPassword(passcode))throw Error('Passwort muss 20 bis 256 Zeichen lang sein.');
+  const ssoSecret=process.env.BISQWITT_SSO_ENABLED==='1'?process.env.BISQWITT_SSO_SECRET:null;
+  if(process.env.BISQWITT_SSO_ENABLED==='1'&&!ssoSecret)throw Error('BISQWITT_SSO_SECRET erforderlich');
+  delete process.env.BISQWITT_SSO_SECRET;
+  const sandboxId=process.env.CODEX_RAILWAY_SANDBOX_ID;
+  const projectToken=process.env.CODEX_RAILWAY_PROJECT_TOKEN;
+  const useRemote=!!(sandboxId||projectToken);
+  const worker=useRemote?createSandboxWorker({sandboxId,environmentId:process.env.RAILWAY_ENVIRONMENT_ID,projectToken}):execute;
+  delete process.env.CODEX_RAILWAY_PROJECT_TOKEN;
+  const app=createHub({passcode,directory:'/data/state',workspace:'/data/projects',remoteWorkspace:useRemote,worker,ssoSecret});
   app.listen(Number(process.env.PORT||8080),'0.0.0.0',()=>console.log('Codex Hub bereit'));
 }else if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename){
   const passcode=randomBytes(18).toString('base64url');

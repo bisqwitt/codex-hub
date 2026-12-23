@@ -1,4 +1,6 @@
 const $=id=>document.getElementById(id);
+const sso=document.body?.dataset?.sso==='true';
+if(sso)$('lobbyLink').hidden=false;
 if(globalThis.location?.protocol==='https:'){
  $('loginHint').textContent='Gib deinen persönlichen Zugangscode ein.';
  $('folder').placeholder='/data/projects/start';
@@ -15,10 +17,12 @@ function message(text){
  clearTimeout(timeout);timeout=setTimeout(()=>$('notice').hidden=true,5000);
 }
 async function api(path,body){
- const headers={'X-Hub-Session':sessionStorage.getItem('hub')||'','Content-Type':'application/json'};
- const r=await fetch(path,{method:body===undefined?'GET':'POST',headers,credentials:'omit',body:JSON.stringify(body)});
+ const headers={'Content-Type':'application/json'};
+ if(!sso)headers['X-Hub-Session']=sessionStorage.getItem('hub')||'';
+ const r=await fetch(path,{method:body===undefined?'GET':'POST',headers,credentials:sso?'same-origin':'omit',body:JSON.stringify(body)});
  const data=await r.json();
  if(r.status===401&&path!=='/login'){
+   if(sso){location.replace('/');throw Error(data.error)}
    sessionStorage.removeItem('hub');
    if(!$('app').hidden)location.reload();
    $('login').hidden=false;
@@ -83,7 +87,7 @@ async function status(){
  catch{$('status').textContent='○ CLI prüfen';message('Codex CLI prüfen und mit ChatGPT anmelden.')}
 }
 bind('login',async()=>{const {session}=await api('/login',{code:$('code').value});sessionStorage.setItem('hub',session);$('code').value='';await refresh();status()});
-bind('logout',async()=>{await api('/logout',{});sessionStorage.removeItem('hub');location.reload()});
+bind('logout',async()=>{await api('/logout',{});if(sso){location.replace('https://bisqwitt.dev/');return}sessionStorage.removeItem('hub');location.reload()});
 bind('status',status);bind('fresh',()=>select());bind('keys',()=>select('',true));
 $('projects').onchange=()=>select().catch(e=>message(e.message));
 bind('recent',e=>e.target.dataset.id&&select(e.target.dataset.id));
