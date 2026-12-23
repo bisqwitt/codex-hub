@@ -35,6 +35,7 @@ if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename){
   const emit=value=>process.stdout.write(JSON.stringify(value)+'\n');
   try{
     if(process.getuid?.()===0)throw Error('Codex Worker darf nicht als root laufen.');
+    process.umask(0o002);
     let input='';
     process.stdin.setEncoding('utf8');
     for await(const chunk of process.stdin){

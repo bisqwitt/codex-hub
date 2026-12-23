@@ -30,3 +30,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.65 Consolas,monospac
 @media(max-width:700px){#app{grid-template-columns:1fr;grid-template-rows:auto 1fr}aside{display:flex;flex-direction:row;flex-wrap:wrap;padding:5px}aside button{width:auto;font-size:12px;padding:8px}aside small,aside .brand{display:none}nav{order:5;flex-basis:100%;white-space:nowrap}nav button{max-width:150px}header{font-size:12px;padding:8px}#composer{margin:6px auto;padding:6px}footer select,footer button{font-size:12px}}
 #lobbyLink{display:block;color:#dce6f5;text-decoration:none;font-size:14px;padding:9px 14px;border-radius:10px;margin-bottom:6px}#lobbyLink:hover{background:#253651}#lobbyLink:focus-visible{outline:2px solid #a4c3ff}
 @media(max-width:700px){#lobbyLink{padding:8px;font-size:12px;margin:0}}
+
+header{flex-wrap:wrap}
+header #repoBranch{font:12px/1.4 Consolas,monospace;overflow-wrap:anywhere;color:#617086;background:#eef2f7;border-radius:8px;padding:7px 9px}
+#output{max-height:50vh;overflow:auto}
+#commitForm{margin-top:14px}
+#gitMeta{font-size:13px}
+#githubForm select{max-width:100%}

@@ -15,7 +15,7 @@
 <small>LETZTE AUFTRÄGE</small><nav id="recent"></nav>
 <button id="status">Anmeldung prüfen</button><button id="logout">Abmelden</button></aside>
 <main>
-<header><select aria-label="Projekt" id="projects"></select><button id="add">＋ Projekt</button><button id="diff">Git-Diff</button></header>
+<header><select aria-label="Projekt" id="projects"></select><button id="add">＋ Projekt</button><button id="githubImport" hidden>GitHub importieren</button><span id="repoBranch" hidden></span><button id="githubPull" hidden>Pull</button><button id="diff">Git-Diff</button><button id="githubPushReview" class="primary" hidden>Commit &amp; Push</button><button id="githubDeployment" hidden>Deployment</button></header>
 <section id="chat">
 <article id="feed"></article>
 <form id="composer"><textarea id="prompt" required maxlength="30000" placeholder="Was soll Codex erledigen?" aria-label="Auftrag"></textarea>
@@ -39,5 +39,16 @@ Content-Type: application/json
 <form id="projectForm"><label>Projektname<input id="name" required maxlength="70"></label>
 <label>Lokaler Ordner<input id="folder" required placeholder="C:\workplace\mein-projekt"></label>
 <p>Wähle nur vertrauenswürdige Projektordner. Im Bearbeitungsmodus darf Codex Dateien ändern und Befehle ausführen.</p>
-<button class="primary">Hinzufügen</button></form><pre id="output"></pre><button id="copy">Kopieren</button><p id="warning" role="alert"></p></dialog>
+<button class="primary">Hinzufügen</button></form><pre id="output"></pre><button id="copy">Kopieren</button>
+<form id="githubForm" hidden>
+<label>Repository suchen<input id="repoSearch" type="search" placeholder="owner/repository"></label>
+<label>Repository<select id="repoList" required></select></label>
+<p id="repoCount"></p><button id="importSubmit" class="primary">Importieren</button>
+</form>
+<form id="commitForm" hidden>
+<p id="gitMeta"></p>
+<label id="commitMessageLabel">Commit-Nachricht<input id="commitMessage" maxlength="200" placeholder="z. B. Startseite überarbeiten"></label>
+<button id="pushSubmit" class="primary">Commit &amp; Push</button>
+</form>
+<p id="warning" role="alert"></p></dialog>
 <div id="notice" role="alert" hidden></div><script type="module" src="/ui.js"></script></body></html>

@@ -14,9 +14,18 @@ if [ -d "$node_root/lib/node_modules/npm" ]; then
   ln -sfn ../lib/node_modules/npm/bin/npm-cli.js /opt/codex-worker/bin/npm
   ln -sfn ../lib/node_modules/npm/bin/npx-cli.js /opt/codex-worker/bin/npx
 fi
-npm install --prefix /opt/codex-worker @openai/codex@latest
-for file in codex.mjs worker.mjs validation.mjs sandbox-runner.mjs; do
+if [ ! -x /opt/codex-worker/node_modules/.bin/codex ]; then npm install --prefix /opt/codex-worker @openai/codex@latest; fi
+for file in codex.mjs worker.mjs validation.mjs sandbox-runner.mjs github-shared.mjs github-git.mjs; do
   install -m 644 "$src/$file" "/opt/codex-worker/hub/$file"
 done
-install -d -o codex-worker -g codex-worker -m 700 /home/codex-worker/.codex /data/projects /data/projects/start
+install -m 755 "$src/github-askpass.sh" /opt/codex-worker/hub/github-askpass.sh
+getent group codex-projects >/dev/null || groupadd codex-projects
+id codex-git >/dev/null 2>&1 || useradd -m -s /bin/bash codex-git
+usermod -aG codex-projects codex-worker
+usermod -aG codex-projects codex-git
+install -d -o root -g codex-projects -m 3770 /data/projects
+install -d -o codex-worker -g codex-worker -m 700 /home/codex-worker/.codex /data/projects/start
+install -d -o codex-git -g codex-projects -m 2750 /data/projects/github
+install -d -o codex-git -g codex-git -m 700 /home/codex-git/repositories
+chmod 700 /home/codex-git
 echo 'Worker eingerichtet. Codex als codex-worker anmelden.'

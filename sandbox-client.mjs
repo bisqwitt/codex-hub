@@ -1,7 +1,9 @@
 import {randomBytes} from 'node:crypto';
+import {gitTaskKinds} from './github-shared.mjs';
 
 const tokenUrl='https://backboard.railway.com/api/v1/shell-sessions';
 const runner='runuser -u codex-worker -- env HOME=/home/codex-worker CODEX_HOME=/home/codex-worker/.codex PATH=/opt/codex-worker/bin:/usr/bin:/bin CODEX_BIN=/opt/codex-worker/node_modules/.bin/codex /opt/codex-worker/bin/node /opt/codex-worker/hub/sandbox-runner.mjs';
+const gitRunner='runuser -u codex-git -- env HOME=/home/codex-git PATH=/opt/codex-worker/bin:/usr/bin:/bin /opt/codex-worker/bin/node /opt/codex-worker/hub/github-git.mjs';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const timeout=(signal,ms)=>signal?AbortSignal.any([signal,AbortSignal.timeout(ms)]):AbortSignal.timeout(ms);
 export function createSandboxWorker({sandboxId,environmentId,projectToken,fetchApi=fetch}){
@@ -43,7 +45,7 @@ export function createSandboxWorker({sandboxId,environmentId,projectToken,fetchA
       notify('Codex Railway-VM wird gestartet');
       attempted=true;
       const started=await request('/http/exec',{method:'POST',signal,body:JSON.stringify({
-        command:runner,sessionName:name,cwd:'/opt/codex-worker/hub',stdin:true,
+        command:gitTaskKinds.has(task.kind)?gitRunner:runner,sessionName:name,cwd:'/opt/codex-worker/hub',stdin:true,
         timeoutSec:task.kind==='chat'?1800:task.kind==='status'||task.kind==='project'||task.kind==='diff'?60:180
       })});
       if(!started.ok)throw Error('Codex Railway-VM konnte nicht starten (HTTP '+started.status+').');
@@ -86,12 +88,12 @@ export function createSandboxWorker({sandboxId,environmentId,projectToken,fetchA
       if(pending.trim())parseLine(pending);
       signal.throwIfAborted();
       if(!exit||exit.exitCode!==0||!answer||answer.ok!==true)
-        throw Error(typeof answer?.error==='string'&&/^(Codex|Bitte in der Codex|Keine verwendbare|Unvollst)/.test(answer.error)?answer.error:'Codex Railway-VM konnte den Auftrag nicht abschliessen.');
+        throw Error(typeof answer?.error==='string'&&/^(GitHub |Codex|Bitte in der Codex|Keine verwendbare|Unvollst)/.test(answer.error)?answer.error:'Codex Railway-VM konnte den Auftrag nicht abschliessen.');
       return answer.value;
     }catch(error){
       if(attempted&&!finished)await stop(route);
       if(signal.aborted)throw signal.reason;
-      if(error.message.startsWith('Codex')||error.message.startsWith('Bitte in der Codex'))throw error;
+      if(error.message.startsWith('GitHub ')||error.message.startsWith('Codex')||error.message.startsWith('Bitte in der Codex'))throw error;
       throw Error('Codex Railway-VM konnte nicht erreicht werden.');
     }
   };

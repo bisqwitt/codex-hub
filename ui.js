@@ -10,7 +10,7 @@ if(globalThis.location?.protocol==='https:'){
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const busy=j=>['running','queued'].includes(j.status);
 const labels={running:'Läuft',queued:'Wartet',done:'Fertig',error:'Fehler',cancelled:'Gestoppt'};
-let current='',state,timeout,version=0,last='',poll;
+let current='',state,timeout,version=0,last='',poll,repoChoices=[],reviewContext=null;
 function message(text){
  if($('modal').open){$('warning').textContent=text;return}
  $('notice').textContent=text;$('notice').hidden=false;
@@ -39,6 +39,8 @@ function bind(id,fn){
 }
 function show(title,text){
  $('heading').textContent=title;$('warning').textContent='';
+ reviewContext=null;
+ $('githubForm').hidden=$('commitForm').hidden=true;
  $('projectForm').hidden=text!==undefined;
  $('copy').hidden=$('output').hidden=text===undefined;
  $('output').textContent=text||'';$('modal').showModal();
@@ -57,9 +59,11 @@ async function refresh(){
  const s=await api('/state');
  if(v!==version)return;
  $('login').hidden=true;$('app').hidden=false;
+ const previous=$('projects').value;
  if(JSON.stringify(state?.projects)!==JSON.stringify(s.projects)){
    $('projects').innerHTML=s.projects.map(p=>'<option value="'+p.id+'">'+esc(p.name)+'</option>').join('')||'<option value="">Kein Projekt</option>';
  }
+ if(s.projects.some(p=>p.id===previous))$('projects').value=previous;
  state=s;
  $('recent').innerHTML=s.jobs.map(j=>'<button data-id="'+j.id+'" class="'+(j.id===current?'active':'')+'">'+(busy(j)?'◷ ':j.kind==='chat'?'› ':'API · ')+esc(j.title)+'</button>').join('');
  $('tokens').innerHTML=s.tokens.map(t=>'<div class="row"><button class="right" data-id="'+t.id+'">Widerrufen</button><b>'+esc(t.label)+'</b><br>'+ (t.scope==='tests'?'Testvorschläge':'Textanfragen')+' · '+new Date(t.created).toLocaleDateString('de-CH')+'</div>').join('');
@@ -67,7 +71,17 @@ async function refresh(){
  const job=s.jobs.find(j=>j.id===current);
  const feed=$('feed');
  $('composer').hidden=!project||!!job&&(job.kind!=='chat'||busy(job));
- $('diff').disabled=!project;
+ const gitLocked=s.gitBusy||s.jobs.some(busy);
+ const linked=!!(s.githubEnabled&&project?.repo);
+ $('githubImport').hidden=!s.githubEnabled;
+ $('githubImport').disabled=!!gitLocked;
+ $('repoBranch').hidden=!linked;
+ $('repoBranch').textContent=linked?project.branch:'';
+ for(const id of ['githubPull','githubPushReview','githubDeployment']){
+   $(id).hidden=!linked;$(id).disabled=!!gitLocked;
+ }
+ $('diff').disabled=!project||!!(linked&&gitLocked);
+ $('composer').querySelector?.('button')&&($('composer').querySelector('button').disabled=!!s.gitBusy);
  const signature=JSON.stringify([project,job]);
  if(last===signature)return;
  if(!job){
@@ -93,13 +107,86 @@ $('projects').onchange=()=>select().catch(e=>message(e.message));
 bind('recent',e=>e.target.dataset.id&&select(e.target.dataset.id));
 bind('add',()=>show('Projekt hinzufügen'));
 bind('close',()=>$('modal').close());
-$('modal').onclose=()=>{$('output').textContent=''};
+$('modal').onclose=()=>{reviewContext=null;$('output').textContent=''};
 bind('copy',async()=>{await navigator.clipboard.writeText($('output').textContent);$('warning').textContent='Kopiert'});
 bind('projectForm',async()=>{
  const {id}=await api('/project',{name:$('name').value,folder:$('folder').value});
  $('projectForm').reset();$('modal').close();await select();$('projects').value=id;
 });
-bind('diff',async()=>show('Git-Diff',(await api('/diff',{project:$('projects').value})).diff.trim()||'Keine Änderungen.'));
+function selectedProject(){return state?.projects.find(p=>p.id===$('projects').value)}
+function renderRepos(){
+ const q=$('repoSearch').value.trim().toLowerCase();
+ const repos=repoChoices.filter(r=>!r.archived&&r.fullName.toLowerCase().includes(q));
+ $('repoList').innerHTML=repos.map(r=>'<option value="'+r.fullName+'">'+esc(r.fullName+' · '+r.branch+(r.private?' · privat':''))+'</option>').join('');
+ $('repoCount').textContent=repos.length+' verfügbare Repositories';
+ $('importSubmit').disabled=!repos.length;
+}
+bind('githubImport',async()=>{
+ const result=await api('/github/repos');
+ repoChoices=result.repositories;
+ show('GitHub-Repository importieren','');
+ $('output').hidden=$('copy').hidden=true;
+ $('githubForm').hidden=false;$('repoSearch').value='';renderRepos();
+});
+$('repoSearch').oninput=renderRepos;
+bind('githubForm',async()=>{
+ const repo=$('repoList').value;
+ if(!repo)return;
+ $('importSubmit').disabled=true;
+ $('warning').textContent='Repository wird in die Sandbox geklont …';
+ try{
+   const {id}=await api('/github/import',{repo});
+   $('modal').close();await select();$('projects').value=id;await select();
+   message('Repository importiert.');
+ }finally{$('importSubmit').disabled=false}
+});
+async function gitReview(){
+ const p=selectedProject(),result=await api('/github/review',{project:p.id});
+ const content=(result.status+'\n'+result.diff).trim();
+ show('Git-Diff · '+p.repo,content||'Keine Änderungen.');
+ reviewContext={project:p.id,branch:p.branch,repo:p.repo,...result};
+ const blockers=result.blockedFiles?.length?' Mögliche Geheimdateien: '+result.blockedFiles.join(', '):'';
+ $('gitMeta').textContent='Branch: '+p.branch+' · '+result.ahead+' lokale / '+result.behind+' fehlende Commits.'+blockers+' Ein Push kann ein automatisches Deployment auslösen.';
+ $('commitForm').hidden=!(result.dirty||result.ahead);
+ $('commitMessageLabel').hidden=!result.dirty;
+ $('commitMessage').required=!!result.dirty;
+ $('commitMessage').value='';
+ $('pushSubmit').textContent=(result.dirty?'Commit & Push':'Push')+' → '+p.branch;
+ $('pushSubmit').disabled=!!(blockers||result.behind);
+}
+bind('diff',async()=>{
+ if(selectedProject()?.repo&&state.githubEnabled)return gitReview();
+ show('Git-Diff',(await api('/diff',{project:$('projects').value})).diff.trim()||'Keine Änderungen.');
+});
+bind('githubPushReview',gitReview);
+bind('githubPull',async()=>{
+ const p=selectedProject();
+ if(!p)return;
+ show('Pull · '+p.repo,'Repository wird synchronisiert …');
+ try{
+   const result=await api('/github/pull',{project:p.id});
+   $('output').textContent='Synchronisiert: '+p.branch+'\nCommit: '+result.head+'\n'+result.status;
+ }catch(e){$('output').textContent='Pull nicht abgeschlossen.';throw e}
+ await refresh();
+});
+bind('commitForm',async()=>{
+ const review=reviewContext;
+ if(!review||$('pushSubmit').disabled)return;
+ if(!confirm('Änderungen auf '+review.repo+' ('+review.branch+') pushen? Dies kann ein Deployment auslösen.'))return;
+ $('pushSubmit').disabled=true;
+ $('warning').textContent='Commit und Push laufen …';
+ try{
+   const result=await api('/github/push',{project:review.project,fingerprint:review.fingerprint,message:$('commitMessage').value,confirm:true});
+   show('Push erfolgreich',result.repo+' · '+result.branch+'\nCommit: '+result.head+'\n\nDas Deployment erfolgt durch die verbundene Hosting-Plattform. Unter „Deployment“ kannst du die von GitHub gemeldeten Checks prüfen.');
+   await refresh();
+ }finally{if(reviewContext)$('pushSubmit').disabled=false}
+});
+bind('githubDeployment',async()=>{
+ const p=selectedProject();
+ const result=await api('/github/deployment',{project:p.id});
+ show('Deployment · '+p.repo,!result.sha?'Noch kein Push über Codex Hub.':
+   'Commit: '+result.sha+'\n\n'+(result.reported.length?result.reported.map(row=>row.name+': '+row.state).join('\n'):'GitHub meldet noch keinen Status. Prüfe das Deployment direkt in Railway.'));
+});
 bind('composer',async()=>{
  const j=state.jobs.find(j=>j.id===current);
  const {id}=await api('/chat',{project:$('projects').value,prompt:$('prompt').value,write:$('mode').value==='write',thread:j?.status==='done'?j.thread:undefined});

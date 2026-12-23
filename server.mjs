@@ -9,6 +9,8 @@ import {requireValue as check,clean} from './validation.mjs';
 import {validPassword} from './password.mjs';
 import {createSsoClient} from './sso-client.mjs';
 import {createSandboxWorker} from './sandbox-client.mjs';
+import {createGitHubClient} from './github-api.mjs';
+import {repositoryName,repositoryFolder} from './github-shared.mjs';
 
 const random=(n=32)=>randomBytes(n).toString('hex');
 const hash=s=>createHash('sha256').update(s).digest('hex');
@@ -24,9 +26,11 @@ async function read(req){
 }
 
 export const publicHost='codex-hub.bisqwitt.dev';
-export function createHub({directory,passcode,worker=execute,workspace=null,remoteWorkspace=false,ssoSecret=null,ssoFetch=fetch,ssoClock=Date.now}){
+export function createHub({directory,passcode,worker=execute,workspace=null,remoteWorkspace=false,ssoSecret=null,ssoFetch=fetch,ssoClock=Date.now,githubToken=null,githubFetch=fetch}){
   const online=workspace!==null;
   if(ssoSecret&&!online)throw Error('SSO requires hosted mode.');
+  if(githubToken&&!remoteWorkspace)throw Error('GitHub requires the remote Railway workspace.');
+  const github=githubToken?createGitHubClient({token:githubToken,fetchApi:githubFetch}):null;
   const paths=remoteWorkspace?path.posix:path;
   const root=online?(remoteWorkspace?paths.resolve(workspace):fs.realpathSync(workspace)):null;
   function allowed(folder){
@@ -39,6 +43,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
   const db=new DatabaseSync(path.join(directory,'hub.sqlite'));
   db.exec(`CREATE TABLE IF NOT EXISTS tokens(id TEXT PRIMARY KEY,label TEXT,scope TEXT,hash TEXT UNIQUE,created INTEGER);
     CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT,folder TEXT UNIQUE);
+    CREATE TABLE IF NOT EXISTS repositories(project_id TEXT PRIMARY KEY,full_name TEXT UNIQUE COLLATE NOCASE,branch TEXT NOT NULL,last_push_sha TEXT);
     CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,owner TEXT,kind TEXT,created INTEGER,status TEXT,title TEXT,
       project TEXT,thread TEXT,mode TEXT,answer TEXT,detail TEXT);
     UPDATE jobs SET status='error',detail='Server neu gestartet' WHERE status IN ('queued','running');`);
@@ -46,13 +51,29 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
   const all=(sql,...args)=>db.prepare(sql).all(...args);
   const run=(sql,...args)=>db.prepare(sql).run(...args);
   const sessions=new Map(),queue=[],limits=new Map();
-  let running=null,closing=false;
+  let running=null,closing=false,gitBusy=false;
   function limit(id,n){
     const entry=limits.get(id);
     if(!entry||entry.until<now())limits.set(id,{until:now()+60000,count:1});
     else check(++entry.count<=n,'Zu viele Anfragen. Bitte kurz warten.',429);
   }
   const sso=ssoSecret?createSsoClient({hubHost:publicHost,check,secret:ssoSecret,fetchAuth:ssoFetch,clock:ssoClock}):null;
+  function githubProject(id){
+    const p=one('SELECT p.*,r.full_name,r.branch,r.last_push_sha FROM projects p JOIN repositories r ON p.id=r.project_id WHERE p.id=?',String(id||''));
+    check(p&&p.folder===repositoryFolder(p.full_name),'GitHub Projekt nicht gefunden.',404);
+    return p;
+  }
+  async function withGit(fn){
+    check(!running&&!queue.length&&!gitBusy,'Bitte warte, bis die laufenden Auftraege beendet sind.',409);
+    gitBusy=true;
+    try{return await fn()}catch(error){
+      if(error.status)throw error;
+      check(false,String(error.message).startsWith('GitHub ')?error.message:'GitHub Vorgang fehlgeschlagen.',502);
+    }finally{gitBusy=false}
+  }
+  function gitTask(p,kind,extra={}){
+    return worker({kind,repo:p.full_name,branch:p.branch,...extra},AbortSignal.timeout(180000),()=>{});
+  }
   async function pump(){
     if(running||closing||!queue.length)return;
     const job=running=queue.shift();
@@ -74,6 +95,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
   }
   function enqueue(owner,task,title,thread=null){
     check(queue.length<10,'Warteschlange voll.',429);
+    check(!gitBusy,'GitHub Vorgang laeuft. Bitte kurz warten.',409);
     const id=random(12),controller=new AbortController();
     run('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?)',id,owner,task.kind,now(),'queued',title,task.project||null,thread||id,task.write?'write':'read',null,'Wartet');
     const result=new Promise(resolve=>queue.push({owner,id,task,controller,resolve}));
@@ -153,9 +175,13 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
       }
       if(!sso)check(sessions.get(sid)>now(),'Anmeldung erforderlich.',401);
       if(!post&&url==='/state')return reply({
-        projects:all('SELECT * FROM projects ORDER BY rowid DESC'),
+        githubEnabled:!!github,gitBusy,projects:all('SELECT p.*,r.full_name AS repo,r.branch,r.last_push_sha FROM projects p LEFT JOIN repositories r ON r.project_id=p.id ORDER BY p.rowid DESC'),
         tokens:all('SELECT id,label,scope,created FROM tokens ORDER BY created DESC'),
         jobs:all('SELECT id,owner,kind,created,status,substr(title,1,100) title,project,thread,mode,detail FROM jobs ORDER BY created DESC LIMIT 100')});
+      if(!post&&url==='/github/repos'){
+        check(github,'GitHub ist noch nicht konfiguriert.',503);
+        return reply({repositories:await github.repositories()});
+      }
       if(!post&&url.startsWith('/job/')){
         const job=one('SELECT * FROM jobs WHERE id=?',url.slice(5));
         check(job,'Unbekannter Auftrag.',404);
@@ -178,6 +204,51 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         run('DELETE FROM tokens WHERE id=?',b.id);
         for(const j of [...queue,running])if(j&&j.owner===b.id)cancel(j.id);
         return reply({ok:true});
+      }
+      if(url.startsWith('/github/')){
+        check(github,'GitHub ist noch nicht konfiguriert.',503);
+        if(url==='/github/import'){
+          let repo;
+          try{repo=repositoryName(b.repo)}catch{check(false,'GitHub Repository ungueltig.')}
+          return reply(await withGit(async()=>{
+            const info=await github.repository(repo);
+            check(!info.archived,'Dieses Repository ist archiviert.',400);
+            const existing=one('SELECT project_id FROM repositories WHERE full_name=? COLLATE NOCASE',info.fullName);
+            if(existing)return {id:existing.project_id};
+            const expected=repositoryFolder(info.fullName);
+            check(!one('SELECT id FROM projects WHERE folder=?',expected),'Projektordner bereits vorhanden.');
+            const result=await gitTask({full_name:info.fullName,branch:info.branch},'github-import',{githubToken});
+            check(result?.folder===expected,'GitHub Arbeitsordner stimmt nicht ueberein.',502);
+            const id=random(12);
+            db.exec('BEGIN');
+            try{
+              run('INSERT INTO projects VALUES(?,?,?)',id,info.fullName,expected);
+              run('INSERT INTO repositories(project_id,full_name,branch) VALUES(?,?,?)',id,info.fullName,info.branch);
+              db.exec('COMMIT');
+            }catch(error){db.exec('ROLLBACK');throw error}
+            return {id};
+          }),201);
+        }
+        const p=githubProject(b.project);
+        if(url==='/github/review')return reply(await withGit(()=>gitTask(p,'github-review')));
+        if(url==='/github/pull')return reply(await withGit(()=>gitTask(p,'github-pull',{githubToken})));
+        if(url==='/github/push'){
+          check(typeof b.fingerprint==='string'&&/^[a-f0-9]{64}$/.test(b.fingerprint),'Bitte zuerst Aenderungen pruefen.');
+          check(b.confirm===true,'Push muss bestaetigt werden.',400);
+          const message=clean(b.message??'',200,true);
+          return reply(await withGit(async()=>{
+            const author=await github.author();
+            const result=await gitTask(p,'github-push',{githubToken,fingerprint:b.fingerprint,message,author});
+            check(result?.branch===p.branch&&typeof result.head==='string'&&/^[a-f0-9]{40,64}$/.test(result.head),'GitHub Push-Ergebnis ungueltig.',502);
+            run('UPDATE repositories SET last_push_sha=? WHERE project_id=?',result.head,p.id);
+            return result;
+          }));
+        }
+        if(url==='/github/deployment'){
+          if(!p.last_push_sha)return reply({sha:null,reported:[]});
+          return reply(await github.deployment(p.full_name,p.last_push_sha));
+        }
+        check(false,'Unbekannter GitHub Pfad.',404);
       }
       if(url==='/project'){
         const folder=clean(b.folder,1000);
@@ -202,6 +273,8 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
       check(p&&allowed(p.folder)&&(remoteWorkspace||fs.realpathSync(p.folder)===p.folder),'Projektordner prüfen.');
       if(url==='/diff'){
         try{
+          const repo=one('SELECT full_name,branch FROM repositories WHERE project_id=?',p.id);
+          if(repo){const result=await withGit(()=>gitTask(repo,'github-review'));return reply({diff:result.status+'\n'+result.diff})}
           if(remoteWorkspace)return reply({diff:await worker({kind:'diff',directory:p.folder},AbortSignal.timeout(120000),()=>{})});
           const git=(...args)=>execFileSync('git',['-c','core.fsmonitor=false',...args],{cwd:p.folder,encoding:'utf8',windowsHide:true,timeout:8000,stdio:['ignore','pipe','pipe']});
           return reply({diff:git('status','--short')+'\n'+git('diff','--no-ext-diff','--no-textconv','HEAD','--')});
@@ -236,7 +309,9 @@ if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename&&proces
   const useRemote=!!(sandboxId||projectToken);
   const worker=useRemote?createSandboxWorker({sandboxId,environmentId:process.env.RAILWAY_ENVIRONMENT_ID,projectToken}):execute;
   delete process.env.CODEX_RAILWAY_PROJECT_TOKEN;
-  const app=createHub({passcode,directory:'/data/state',workspace:'/data/projects',remoteWorkspace:useRemote,worker,ssoSecret});
+  const githubToken=process.env.CODEX_GITHUB_TOKEN||null;
+  delete process.env.CODEX_GITHUB_TOKEN;
+  const app=createHub({passcode,directory:'/data/state',workspace:'/data/projects',remoteWorkspace:useRemote,worker,ssoSecret,githubToken});
   app.listen(Number(process.env.PORT||8080),'0.0.0.0',()=>console.log('Codex Hub bereit'));
 }else if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename){
   const passcode=randomBytes(18).toString('base64url');

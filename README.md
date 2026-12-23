@@ -63,6 +63,18 @@ Normale Railway-Service-Container können die für Codex notwendige Linux-Sandbo
 
 Die Einrichtung wurde lokal mit simulierten API-Antworten getestet. Die tatsächliche Railway-API-Verbindung muss nach dem Deployment überprüft werden.
 
+## GitHub-Repositories und automatische Deployments
+
+Die GitHub-Integration ist für die gehostete Variante mit Railway Sandbox vorgesehen.
+
+1. Unter [GitHub → Fine-grained personal access tokens](https://github.com/settings/personal-access-tokens/new) einen Token für den richtigen Repository-Eigentümer erstellen. Nur die gewünschten Repositories auswählen und **Contents: Read and write** erlauben (Metadata: Read-only wird automatisch gesetzt). Für die Anzeige von GitHub-Checks und Deployment-Meldungen zusätzlich **Checks**, **Commit statuses** und **Deployments** jeweils Read-only erlauben, soweit verfügbar. Tokens mit Ablaufdatum verwenden.
+2. In Railway am *Codex-Hub-Service* die Variable **CODEX_GITHUB_TOKEN** hinzufügen. Nicht im Repository, Client-Code oder Sandbox-Environment speichern. Der Git-Worker erhält den Token nur für die jeweilige Netzwerkoperation; der Codex-Worker erhält ihn nicht.
+3. Die bestehende VM mit `node provision-sandbox.mjs --resume <Sandbox-ID>` aktualisieren (Railway Project-Token wie oben temporär setzen). Das Setup lässt die Codex-Anmeldung und die Projekte bestehen und installiert den separaten Git-Worker. Danach Codex Hub erneut deployen.
+4. Im Hub **GitHub importieren** auswählen, das Repository suchen und importieren. Importiert wird der Default-Branch in `/data/projects/github/owner/repo`. Danach wie gewohnt mit Codex im Modus **Projekt bearbeiten** arbeiten.
+5. Vor Änderungen gegebenenfalls **Pull** drücken. Pull synchronisiert nur bei sauberem Arbeitsverzeichnis und nur per Fast-forward. Unter **Git-Diff** auch neue, nicht ignorierte Dateien kontrollieren. Bei **Commit & Push** eine Nachricht eingeben und den Push bestätigen. Der Hub prüft den Diff erneut, blockiert typische Geheimdateien und führt niemals einen Force-Push aus. Trotzdem sämtliche Änderungen selbst auf vertrauliche Daten prüfen.
+6. Bei einem Railway-Dienst mit verbundenem GitHub-Repository und Auto-Deploy auf diesem Branch startet Railway nach dem erfolgreichen Push den Build. **Deployment** zeigt die von GitHub gemeldeten Commit-Checks und Deployments (falls vorhanden und vom Token lesbar); den verbindlichen Status im Railway-Dashboard kontrollieren.
+
+Die Git-Metadaten importierter Repositories und die GitHub-Anmeldung werden getrennt vom Codex-Benutzer verwaltet. Nutze die Git-Buttons im Hub; ein direkter Git-Push aus der Codex-Konversation ist nicht vorgesehen. Branch-Schutzregeln von GitHub gelten weiterhin. Token bei Verlust widerrufen; auf die notwendigen Repositories beschränken. Nur vertrauenswürdige eigene Repositories importieren und keinerlei produktive Secrets in Projektdateien ablegen.
 ## Lokal verwenden
 
 1. Node.js 22.23 oder neuer und Codex CLI mit ChatGPT-Anmeldung werden benötigt. Bei fehlender Anmeldung einmal im Terminal `codex login` ausführen. Der Hub sucht unter Windows auch die CLI aus der VS-Code-Erweiterung. Bei Bedarf den Pfad zur ausführbaren Datei in `CODEX_BIN` setzen.

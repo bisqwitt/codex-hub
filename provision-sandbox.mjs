@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 import {Sandbox} from 'railway';
 
 const token=process.env.RAILWAY_TOKEN;
@@ -31,14 +32,27 @@ try{
     return result;
   }
   stage='Worker-Dateien uebertragen';
-  const files=['codex.mjs','worker.mjs','validation.mjs','sandbox-runner.mjs','setup-sandbox.sh'];
-  const commands=['umask 077','install -d -m 700 /root/codex-worker-bootstrap'];
-  for(const file of files){
-    const encoded=fs.readFileSync(new URL(file,import.meta.url)).toString('base64');
-    commands.push("printf '%s' '"+encoded+"' | base64 -d > /root/codex-worker-bootstrap/"+file);
-  }
+  const files=['codex.mjs','worker.mjs','validation.mjs','sandbox-runner.mjs','github-shared.mjs','github-git.mjs','github-askpass.sh','setup-sandbox.sh'];
   console.log(stage+' ...');
-  await command('set -eu; '+commands.join('; '),60);
+  const bootstrap='/root/codex-worker-bootstrap';
+  await command('set -eu; umask 077; install -d -m 700 '+bootstrap,60);
+  for(const file of files){
+    stage='Worker-Dateien uebertragen: '+file;
+    const bytes=fs.readFileSync(new URL(file,import.meta.url));
+    const encoded=bytes.toString('base64');
+    const sha=createHash('sha256').update(bytes).digest('hex');
+    const destination=bootstrap+'/'+file;
+    const part=destination+'.part';
+    // Send bounded requests rather than one large shell command.
+    // Start each file fresh so a failed transfer can safely be resumed.
+    await command('set -eu; umask 077; : > '+part,60);
+    for(let i=0;i<encoded.length;i+=3072){
+      const chunk=encoded.slice(i,i+3072);
+      await command("set -eu; umask 077; printf '%s' '"+chunk+"' | base64 -d >> "+part,60);
+    }
+    await command("set -eu; printf '%s  %s\\n' '"+sha+"' '"+part+"' | sha256sum -c -; mv -f "+part+' '+destination,60);
+    console.log('  '+file+' OK ('+bytes.length+' Bytes)');
+  }
   stage='Worker installieren';
   console.log(stage+' ...');
   const result=await command('export HOME=/root; export PATH=/root/.local/share/mise/shims:$PATH; sh /root/codex-worker-bootstrap/setup-sandbox.sh',300);
