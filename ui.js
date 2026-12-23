@@ -1,4 +1,10 @@
 const $=id=>document.getElementById(id);
+if(globalThis.location?.protocol==='https:'){
+ $('loginHint').textContent='Gib deinen persönlichen Zugangscode ein.';
+ $('folder').placeholder='/data/projects/start';
+ $('folder').parentElement.firstChild.textContent='Projektordner auf dem Server';
+ $('api').querySelector('h3').nextElementSibling.textContent='Für die gehostete Verbindung muss Testwerk diese Serveradresse unterstützen. Bewahre den Token im Backend auf.';
+}
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const busy=j=>['running','queued'].includes(j.status);
 const labels={running:'Läuft',queued:'Wartet',done:'Fertig',error:'Fehler',cancelled:'Gestoppt'};

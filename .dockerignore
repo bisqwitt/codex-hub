@@ -1,0 +1,9 @@
+**
+!package.json
+!*.mjs
+!ui.js
+!ui.css
+!index.html
+!checks/
+!checks/*.test.mjs
+!start.sh

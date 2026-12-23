@@ -20,7 +20,15 @@ async function read(req){
   check(false,'Ungültige Anfrage.');
 }
 
-export function createHub({directory,passcode,worker=execute}){
+export const publicHost='codex-hub.bisqwitt.dev';
+export function createHub({directory,passcode,worker=execute,workspace=null}){
+  const online=workspace!==null;
+  const root=online?fs.realpathSync(workspace):null;
+  function allowed(folder){
+    if(!online)return true;
+    const rel=path.relative(root,folder);
+    return !!rel&&!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);
+  }
   check(passcode?.length>=20,'Ein langer Zugangscode ist erforderlich.');
   fs.mkdirSync(directory,{recursive:true,mode:0o700});
   const db=new DatabaseSync(path.join(directory,'hub.sqlite'));
@@ -80,8 +88,13 @@ export function createHub({directory,passcode,worker=execute}){
     res.setHeader('Referrer-Policy','no-referrer');
     const reply=(object,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(object))};
     try{
-      const host='127.0.0.1:'+server.address().port;
-      check(req.headers.host===host,'Lokale Adresse erforderlich.',403);
+      if(online&&req.method==='GET'&&req.url==='/healthz')return reply({ok:true});
+      const host=online?publicHost:'127.0.0.1:'+server.address().port;
+      check(req.headers.host===host,'Ungültiger Host.',403);
+      if(online){
+        check(req.headers['x-forwarded-proto']==='https','HTTPS erforderlich.',403);
+        res.setHeader('Strict-Transport-Security','max-age=31536000');
+      }
       const url=req.url, post=req.method==='POST';
       check(post||req.method==='GET','Methode nicht erlaubt.',405);
       if(!post&&Object.hasOwn(pages,url)){
@@ -112,7 +125,7 @@ export function createHub({directory,passcode,worker=execute}){
         check(result,'Codex-Auftrag fehlgeschlagen. Details im Hub prüfen.',502);
         return reply({run:job.id,...result});
       }
-      if(post)check(req.headers.origin==='http://'+host,'Ungültige Herkunft.',403);
+      if(post)check(req.headers.origin===(online?'https://':'http://')+host,'Ungültige Herkunft.',403);
       // Cookies are shared across localhost ports. Use an origin-specific session.
       const sid=hash(req.headers['x-hub-session']||'');
       if(post&&url==='/login'){
@@ -120,6 +133,7 @@ export function createHub({directory,passcode,worker=execute}){
         const b=await read(req);
         check(typeof b.code==='string'&&same(b.code.trim(),passcode),'Zugangscode prüfen.',401);
         const s=random();
+        for(const [key,expiry] of sessions)if(expiry<=now())sessions.delete(key);
         sessions.delete(sid);
         sessions.set(hash(s),now()+8*3600000);
         return reply({session:s});
@@ -156,6 +170,7 @@ export function createHub({directory,passcode,worker=execute}){
         const folder=clean(b.folder,1000);
         check(path.isAbsolute(folder)&&!folder.startsWith('\\\\')&&fs.existsSync(folder)&&fs.statSync(folder).isDirectory(),'Lokalen absoluten Ordnerpfad eingeben.');
         const real=fs.realpathSync(folder);
+        check(allowed(real),'Wähle einen Unterordner im Projektverzeichnis.',403);
         check(real!==path.parse(real).root && !one('SELECT 1 FROM projects WHERE folder=?',real),'Ordner ungültig oder bereits vorhanden.');
         const id=random(12);
         run('INSERT INTO projects VALUES(?,?,?)',id,clean(b.name,70),real);
@@ -163,7 +178,7 @@ export function createHub({directory,passcode,worker=execute}){
       }
       if(url==='/cancel'){cancel(b.id);return reply({ok:true})}
       const p=one('SELECT * FROM projects WHERE id=?',String(b.project||''));
-      check(p&&fs.realpathSync(p.folder)===p.folder,'Projektordner prüfen.');
+      check(p&&allowed(p.folder)&&fs.realpathSync(p.folder)===p.folder,'Projektordner prüfen.');
       if(url==='/diff'){
         try{
           const git=(...args)=>execFileSync('git',['-c','core.fsmonitor=false',...args],{cwd:p.folder,encoding:'utf8',windowsHide:true,timeout:8000,stdio:['ignore','pipe','pipe']});
@@ -186,7 +201,14 @@ export function createHub({directory,passcode,worker=execute}){
   return server;
 }
 
-if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename){
+if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename&&process.env.RAILWAY_PROJECT_ID){
+  if(process.env.RAILWAY_VOLUME_MOUNT_PATH!=='/data')throw Error('Volume /data erforderlich');
+  const passcode=fs.readFileSync(0,'utf8').trim();
+  fs.closeSync(0);
+  if(!/^[a-f0-9]{64}$/.test(passcode))throw Error('Zugangscode fehlt');
+  const app=createHub({passcode,directory:'/data/state',workspace:'/data/projects'});
+  app.listen(Number(process.env.PORT||8080),'0.0.0.0',()=>console.log('Codex Hub bereit'));
+}else if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename){
   const passcode=randomBytes(18).toString('base64url');
   const port=Number(process.env.HUB_PORT||4321);
   const url='http://127.0.0.1:'+port;

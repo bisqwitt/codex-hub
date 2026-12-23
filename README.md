@@ -1,4 +1,22 @@
-# Codex Hub lokal verwenden
+# Codex Hub
+
+## Railway unter codex-hub.bisqwitt.dev
+
+Den Dienst aus dem Dockerfile bauen, ein einzelnes Volume unter `/data` einhängen und die Domain auf Port 8080 leiten. Der Dienst akzeptiert ausser dem Healthcheck nur den konfigurierten HTTPS-Host. Eine Instanz betreiben. Für einen anderen Host den Wert von `publicHost` und den Hosting-Test anpassen.
+
+Im privaten Railway-Terminal des Containers als root ausführen
+
+```sh
+cat /data/private/login-code
+gosu node codex login --device-auth
+gosu node codex login status
+```
+
+Den ersten Wert nur im Passwortmanager speichern und im Browser einfügen. Die folgenden Befehle verbinden die CLI einmalig mit dem eigenen ChatGPT-Konto. Falls die Shell CODEX_HOME nicht übernimmt, zuvor `export CODEX_HOME=/data/codex HOME=/home/node` setzen. Niemals Codes ins Git-Repository, in Logs oder den Chat kopieren. Für einen neuen Hub-Code die Datei als root umbenennen und den Dienst neu starten. API-Tokens separat widerrufen.
+
+Als erstes Projekt `/data/projects/start` hinzufügen. Git-Repositories im Railway-Terminal als Benutzer node unter `/data/projects` klonen. Der Server hat keinen Zugriff auf lokale Windows-Ordner. Nur eigene, vertrauenswürdige Projekte verwenden. Das Volume enthält sensible Daten inklusive Codex-Anmeldung und Gesprächsverlauf. Der Codex-Prozess läuft im selben Container wie der Hub. Bei nicht verfügbarer Linux-Sandbox keine unsicheren Ausführungsoptionen setzen.
+
+## Lokal verwenden
 
 1. Node.js 22.23 oder neuer und Codex CLI mit ChatGPT-Anmeldung werden benötigt. Bei fehlender Anmeldung einmal im Terminal `codex login` ausführen. Der Hub sucht unter Windows auch die CLI aus der VS-Code-Erweiterung. Bei Bedarf den Pfad zur ausführbaren Datei in `CODEX_BIN` setzen.
 2. Im Hauptordner `Codex-Hub.cmd` doppelklicken. Alternativ `npm start` starten und http://127.0.0.1:4321/ öffnen.
