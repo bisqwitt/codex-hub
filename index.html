@@ -12,10 +12,11 @@
 <a href="https://bisqwitt.dev/" id="lobbyLink" hidden>← Bisqwitt Lobby</a>
 <button id="fresh">＋ &nbsp; Neues Gespräch</button>
 <button id="keys">⚿ &nbsp; API-Zugänge</button>
-<small>LETZTE AUFTRÄGE</small><nav id="recent"></nav>
+<div class="sidebar-actions"><button id="folderCreate">+ &nbsp; Neuer Ordner</button></div>
+<nav id="recent" aria-label="Projekte und Gespräche"></nav>
 <button id="status">Anmeldung prüfen</button><button id="logout">Abmelden</button></aside>
 <main>
-<header><select aria-label="Projekt" id="projects"></select><button id="add">＋ Projekt</button><button id="githubImport" hidden>GitHub importieren</button><span id="repoBranch" hidden></span><button id="githubPull" hidden>Pull</button><button id="diff">Git-Diff</button><button id="githubPushReview" class="primary" hidden>Commit &amp; Push</button><button id="githubDeployment" hidden>Deployment</button></header>
+<header><span id="folderContext" hidden></span><select aria-label="Arbeitsprojekt" id="projects"></select><button id="add">＋ Projekt</button><button id="githubImport" hidden>GitHub importieren</button><span id="repoBranch" hidden></span><button id="githubPull" hidden>Pull</button><button id="diff">Git-Diff</button><button id="githubPushReview" class="primary" hidden>Commit &amp; Push</button><button id="githubDeployment" hidden>Deployment</button></header>
 <section id="chat">
 <article id="feed"></article>
 <form id="composer"><textarea id="prompt" required maxlength="30000" placeholder="Was soll Codex erledigen?" aria-label="Auftrag"></textarea>
@@ -40,6 +41,17 @@ Content-Type: application/json
 <label>Lokaler Ordner<input id="folder" required placeholder="C:\workplace\mein-projekt"></label>
 <p>Wähle nur vertrauenswürdige Projektordner. Im Bearbeitungsmodus darf Codex Dateien ändern und Befehle ausführen.</p>
 <button class="primary">Hinzufügen</button></form><pre id="output"></pre><button id="copy">Kopieren</button>
+<form id="folderForm" hidden>
+<label>Ordnername<input id="folderName" required maxlength="70" autocomplete="off"></label>
+<label>Arbeitsprojekt / Repository<select id="folderProject"></select></label>
+<p id="folderHint"></p>
+<div class="dialog-actions"><button id="folderSave" class="primary">Speichern</button><button id="folderDelete" type="button" class="danger" hidden>Ordner entfernen</button></div>
+</form>
+<form id="moveForm" hidden>
+<label>Zielordner<select id="moveTarget"></select></label>
+<p id="moveHint"></p>
+<button class="primary">Verschieben</button>
+</form>
 <form id="githubForm" hidden>
 <label>Repository suchen<input id="repoSearch" type="search" placeholder="owner/repository"></label>
 <label>Repository<select id="repoList" required></select></label>

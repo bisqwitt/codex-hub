@@ -37,3 +37,37 @@ header #repoBranch{font:12px/1.4 Consolas,monospace;overflow-wrap:anywhere;color
 #commitForm{margin-top:14px}
 #gitMeta{font-size:13px}
 #githubForm select{max-width:100%}
+/* Project tree: the folder is an organizational workspace, not a file-system directory. */
+.sidebar-actions{margin:6px 0 12px}
+#folderCreate{border:1px solid #42536c;background:#17263b;text-align:left;font-weight:600}
+#folderCreate:hover{background:#253651}
+#recent{min-height:0;padding:5px 0;overflow-x:hidden}
+.nav-label{color:#93a4c1;font-size:10px;letter-spacing:.09em;font-weight:600;margin:20px 10px 8px}
+.nav-label:first-child{margin-top:4px}
+.folder-group{margin-bottom:5px}
+.tree-row{display:flex;align-items:center;gap:2px;min-width:0;border-radius:9px}
+.tree-row:hover{background:#1e3049}
+.folder-row.active{background:#253651}
+#recent .tree-icon{flex:0 0 28px;width:28px;padding:7px 3px;text-align:center;font-size:15px;color:#a6bad7;border-radius:7px}
+#recent .folder-title,#recent .thread-title{flex:1;min-width:0;width:0;padding:8px 5px;text-overflow:ellipsis;overflow:hidden}
+#recent .folder-title{font-weight:600;color:#f1f5fc}
+.folder-glyph{display:inline-block;position:relative;width:14px;height:10px;vertical-align:0;white-space:nowrap;margin-right:8px;font-size:0;border:1px solid #9eb9e0;border-radius:2px;color:#9eb9e0}
+.folder-glyph::before{content:"";position:absolute;left:0;top:-4px;width:6px;height:3px;border:1px solid #9eb9e0;border-bottom:0;border-radius:2px 2px 0 0}
+.folder-children{margin-left:15px;padding-left:7px;border-left:1px solid #344965}
+#recent .folder-new{color:#98b2d7;font-size:12px;padding:7px 5px}
+#recent .thread-title{font-size:13px;font-weight:400}
+.activity-dot{display:inline-block;border-radius:50%;width:6px;height:6px;background:#85d5b5;margin-right:7px;vertical-align:2px}
+#folderContext{font-weight:650;letter-spacing:-.02em;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#projects:disabled{opacity:1;background:#f2f4f8;cursor:default}
+.workspace-line{font-size:13px;overflow-wrap:anywhere}
+.dialog-actions{display:flex;gap:10px;flex-wrap:wrap}
+.danger{color:#b33125}
+@media(max-width:700px){
+ .sidebar-actions{margin:0;align-self:flex-start}
+ #recent{max-height:27dvh;overflow:auto;white-space:normal;padding:2px 5px}
+ #recent .tree-row button{max-width:none}
+ #recent .folder-title,#recent .thread-title{width:0}
+ #recent .folder-new{width:100%;max-width:none}
+ #recent .nav-label{margin:8px 4px 4px}
+ #folderContext{max-width:160px}
+}

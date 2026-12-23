@@ -75,6 +75,13 @@ Die GitHub-Integration ist für die gehostete Variante mit Railway Sandbox vorge
 6. Bei einem Railway-Dienst mit verbundenem GitHub-Repository und Auto-Deploy auf diesem Branch startet Railway nach dem erfolgreichen Push den Build. **Deployment** zeigt die von GitHub gemeldeten Commit-Checks und Deployments (falls vorhanden und vom Token lesbar); den verbindlichen Status im Railway-Dashboard kontrollieren.
 
 Die Git-Metadaten importierter Repositories und die GitHub-Anmeldung werden getrennt vom Codex-Benutzer verwaltet. Nutze die Git-Buttons im Hub; ein direkter Git-Push aus der Codex-Konversation ist nicht vorgesehen. Branch-Schutzregeln von GitHub gelten weiterhin. Token bei Verlust widerrufen; auf die notwendigen Repositories beschränken. Nur vertrauenswürdige eigene Repositories importieren und keinerlei produktive Secrets in Projektdateien ablegen.
+## Projektordner und Gespräche
+
+Mit **Neuer Ordner** in der Seitenleiste einen eigenen Projektordner anlegen. Es werden keine Beispielordner oder Beispielgespräche angelegt. Ein Ordner kann einem bestehenden Arbeitsprojekt zugeordnet werden; alternativ im geöffneten Ordner **Repository verbinden** verwenden, um ein GitHub-Repository zu importieren und direkt zu verknüpfen. Jedes Gespräch im Ordner verwendet dieses Arbeitsprojekt. Unter einer Ordnerüberschrift können beliebig viele unabhängige Gespräche begonnen werden.
+
+Über das Menü eines Ordners lässt er sich umbenennen oder entfernen. Ein Gespräch kann über sein Menü in einen kompatiblen Ordner verschoben werden. Wird ein Gespräch in einen noch nicht verknüpften Ordner verschoben, übernimmt dieser dessen Arbeitsprojekt. Ein Ordner mit Gesprächen kann erst nach dem Verschieben dieser Gespräche einem anderen Arbeitsprojekt zugeordnet werden. Das Entfernen eines Ordners verschiebt alle enthaltenen Gespräche in die ungruppierte Liste; Code, Repositories und Gesprächsinhalte werden nicht gelöscht.
+
+Die Ordner und Verknüpfungen werden im bestehenden Hub-Volume in SQLite gespeichert und erfordern keine Änderung an der Railway-VM.
 ## Lokal verwenden
 
 1. Node.js 22.23 oder neuer und Codex CLI mit ChatGPT-Anmeldung werden benötigt. Bei fehlender Anmeldung einmal im Terminal `codex login` ausführen. Der Hub sucht unter Windows auch die CLI aus der VS-Code-Erweiterung. Bei Bedarf den Pfad zur ausführbaren Datei in `CODEX_BIN` setzen.

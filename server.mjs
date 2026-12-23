@@ -46,10 +46,45 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
     CREATE TABLE IF NOT EXISTS repositories(project_id TEXT PRIMARY KEY,full_name TEXT UNIQUE COLLATE NOCASE,branch TEXT NOT NULL,last_push_sha TEXT);
     CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,owner TEXT,kind TEXT,created INTEGER,status TEXT,title TEXT,
       project TEXT,thread TEXT,mode TEXT,answer TEXT,detail TEXT);
+    CREATE TABLE IF NOT EXISTS conversation_folders(id TEXT PRIMARY KEY,name TEXT NOT NULL,project_id TEXT,created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS conversation_folder_threads(thread TEXT PRIMARY KEY,folder_id TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS conversation_folder_idx ON conversation_folder_threads(folder_id);
+    CREATE INDEX IF NOT EXISTS conversation_job_idx ON jobs(owner,kind,thread,created);
     UPDATE jobs SET status='error',detail='Server neu gestartet' WHERE status IN ('queued','running');`);
   const one=(sql,...args)=>db.prepare(sql).get(...args);
   const all=(sql,...args)=>db.prepare(sql).all(...args);
   const run=(sql,...args)=>db.prepare(sql).run(...args);
+  function getFolder(id){
+    const folder=typeof id==='string'&&one('SELECT * FROM conversation_folders WHERE id=?',id);
+    check(folder,'Projektordner nicht gefunden.',404);
+    return folder;
+  }
+  function folderProject(id){
+    if(id==null||id==='')return null;
+    check(typeof id==='string'&&one('SELECT id FROM projects WHERE id=?',id),'Arbeitsprojekt nicht gefunden.',404);
+    return id;
+  }
+  function setFolderProject(folder,project){
+    if(folder.project_id===project)return;
+    check(!one('SELECT 1 FROM conversation_folder_threads WHERE folder_id=? LIMIT 1',folder.id),
+      'Verschiebe zuerst die Gespräche aus diesem Ordner, um das Repository zu wechseln.',409);
+    run('UPDATE conversation_folders SET project_id=? WHERE id=?',project,folder.id);
+  }
+  function threadInfo(thread){
+    const info=typeof thread==='string'&&one("SELECT id,thread,project FROM jobs WHERE owner='browser' AND kind='chat' AND thread=? ORDER BY created DESC,rowid DESC LIMIT 1",thread);
+    check(info,'Gespräch nicht gefunden.',404);
+    return info;
+  }
+  function conversationThreads(){
+    return all(
+      "WITH ranked AS (SELECT id,kind,created,status,project,thread,mode,detail, "+
+      "FIRST_VALUE(substr(title,1,100)) OVER (PARTITION BY thread ORDER BY created,rowid) AS title, "+
+      "ROW_NUMBER() OVER (PARTITION BY thread ORDER BY created DESC,rowid DESC) AS position "+
+      "FROM jobs WHERE owner='browser' AND kind='chat') "+
+      "SELECT ranked.id,kind,created,status,project,ranked.thread,mode,detail,title,folder_id "+
+      "FROM ranked LEFT JOIN conversation_folder_threads f ON f.thread=ranked.thread "+
+      "WHERE position=1 ORDER BY created DESC,ranked.id DESC");
+  }
   const sessions=new Map(),queue=[],limits=new Map();
   let running=null,closing=false,gitBusy=false;
   function limit(id,n){
@@ -176,11 +211,20 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
       if(!sso)check(sessions.get(sid)>now(),'Anmeldung erforderlich.',401);
       if(!post&&url==='/state')return reply({
         githubEnabled:!!github,gitBusy,projects:all('SELECT p.*,r.full_name AS repo,r.branch,r.last_push_sha FROM projects p LEFT JOIN repositories r ON r.project_id=p.id ORDER BY p.rowid DESC'),
+        folders:all('SELECT id,name,project_id,created FROM conversation_folders ORDER BY created,id'),
+        threads:conversationThreads(),
         tokens:all('SELECT id,label,scope,created FROM tokens ORDER BY created DESC'),
         jobs:all('SELECT id,owner,kind,created,status,substr(title,1,100) title,project,thread,mode,detail FROM jobs ORDER BY created DESC LIMIT 100')});
       if(!post&&url==='/github/repos'){
         check(github,'GitHub ist noch nicht konfiguriert.',503);
         return reply({repositories:await github.repositories()});
+      }
+      if(!post&&url.startsWith('/thread/')){
+        const thread=url.slice(8);
+        threadInfo(thread);
+        const rows=all("SELECT * FROM jobs WHERE owner='browser' AND kind='chat' AND thread=? ORDER BY created DESC,rowid DESC LIMIT 30",thread);
+        const {total}=one("SELECT count(*) AS total FROM jobs WHERE owner='browser' AND kind='chat' AND thread=?",thread);
+        return reply({total,jobs:rows.reverse().map(job=>({...job,answer:JSON.parse(job.answer)}))});
       }
       if(!post&&url.startsWith('/job/')){
         const job=one('SELECT * FROM jobs WHERE id=?',url.slice(5));
@@ -190,6 +234,54 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
       check(post,'Unbekannter Pfad.',404);
       const b=await read(req);
       if(url==='/logout'){sessions.delete(sid);return reply({ok:true})}
+      if(url==='/folders/create'){
+        const id=random(12),name=clean(b.name,70),project=folderProject(b.project);
+        run('INSERT INTO conversation_folders(id,name,project_id,created) VALUES(?,?,?,?)',id,name,project,now());
+        return reply({id},201);
+      }
+      if(url==='/folders/update'){
+        const folder=getFolder(b.id),name=clean(b.name,70),project=b.project===undefined?folder.project_id:folderProject(b.project);
+        db.exec('BEGIN');
+        try{
+          setFolderProject(folder,project);
+          run('UPDATE conversation_folders SET name=? WHERE id=?',name,folder.id);
+          db.exec('COMMIT');
+        }catch(error){db.exec('ROLLBACK');throw error}
+        return reply({ok:true});
+      }
+      if(url==='/folders/link'){
+        const folder=getFolder(b.id),project=folderProject(b.project);
+        check(project,'Arbeitsprojekt auswählen.');
+        setFolderProject(folder,project);
+        return reply({ok:true});
+      }
+      if(url==='/folders/delete'){
+        const folder=getFolder(b.id);
+        check(b.confirm===true,'Entfernen des Ordners bestätigen.');
+        db.exec('BEGIN');
+        try{
+          run('DELETE FROM conversation_folder_threads WHERE folder_id=?',folder.id);
+          run('DELETE FROM conversation_folders WHERE id=?',folder.id);
+          db.exec('COMMIT');
+        }catch(error){db.exec('ROLLBACK');throw error}
+        return reply({ok:true});
+      }
+      if(url==='/folders/move'){
+        const thread=threadInfo(b.thread),folder=b.folder?getFolder(b.folder):null;
+        if(!folder){
+          run('DELETE FROM conversation_folder_threads WHERE thread=?',thread.thread);
+          return reply({ok:true});
+        }
+        check(thread.project,'Gespräch hat kein Arbeitsprojekt.');
+        check(!folder.project_id||folder.project_id===thread.project,'Das Gespräch gehört zu einem anderen Arbeitsprojekt.',409);
+        db.exec('BEGIN');
+        try{
+          if(!folder.project_id)setFolderProject(folder,folderProject(thread.project));
+          run('INSERT INTO conversation_folder_threads(thread,folder_id) VALUES(?,?) ON CONFLICT(thread) DO UPDATE SET folder_id=excluded.folder_id',thread.thread,folder.id);
+          db.exec('COMMIT');
+        }catch(error){db.exec('ROLLBACK');throw error}
+        return reply({ok:true});
+      }
       if(url==='/status'){
         const status=await worker({kind:'status'},AbortSignal.timeout(remoteWorkspace?120000:15000),()=>{});
         return reply({status});
@@ -281,15 +373,25 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         }catch{check(false,'Git-Diff nicht verfügbar. Prüfe Repository und Grösse.')}
       }
       check(url==='/chat','Unbekannter Pfad.',404);
-      let history='';
+      let history='',targetFolder=null;
       if(b.thread){
+        const thread=threadInfo(b.thread);
+        check(thread.project===p.id,'Arbeitsprojekt des Gesprächs darf nicht gewechselt werden.',409);
+        const member=one('SELECT folder_id FROM conversation_folder_threads WHERE thread=?',b.thread);
+        if(b.folder!==undefined)check((b.folder||null)===(member?.folder_id||null),'Gesprächsordner wurde geändert. Bitte neu laden.',409);
         const rows=all("SELECT title,answer FROM jobs WHERE owner='browser' AND thread=? AND project=? AND status='done' ORDER BY created DESC LIMIT 5",b.thread,p.id);
-        check(rows.length,'Gespräch nicht gefunden.');
+        check(!one("SELECT 1 FROM jobs WHERE owner='browser' AND kind='chat' AND thread=? AND status IN ('queued','running') LIMIT 1",b.thread),
+          'Warte, bis die laufende Antwort abgeschlossen ist.',409);
         history=JSON.stringify(rows.reverse().map(r=>[r.title,JSON.parse(r.answer)])).slice(-24000);
+      }
+      if(!b.thread&&b.folder){
+        targetFolder=getFolder(b.folder);
+        check(targetFolder.project_id===p.id,'Verbinde zuerst das richtige Arbeitsprojekt mit diesem Ordner.',409);
       }
       const input=clean(b.prompt,30000);
       const job=enqueue('browser',{kind:'chat',project:p.id,directory:p.folder,write:b.write===true,input,history},input,b.thread);
-      reply({id:job.id},202);
+      if(targetFolder)run('INSERT INTO conversation_folder_threads(thread,folder_id) VALUES(?,?)',job.id,targetFolder.id);
+      reply({id:job.id,thread:b.thread||job.id},202);
     }catch(e){reply({error:e.status?e.message:'Vorgang fehlgeschlagen. Bitte Codex CLI und Projektpfad prüfen.'},e.status||500)}
   });
   server.on('close',()=>{closing=true;for(const j of [...queue])cancel(j.id);if(running)running.controller.abort();else db.close()});
