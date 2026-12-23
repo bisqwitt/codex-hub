@@ -1,0 +1,199 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
+import {execFile,execFileSync} from 'node:child_process';
+import {execute,testInput} from './worker.mjs';
+import {requireValue as check,clean} from './validation.mjs';
+
+const random=(n=32)=>randomBytes(n).toString('hex');
+const hash=s=>createHash('sha256').update(s).digest('hex');
+const same=(a,b)=>timingSafeEqual(Buffer.from(hash(a)),Buffer.from(hash(b)));
+const pages={'/':['index.html','text/html'],'/ui.js':['ui.js','text/javascript'],'/ui.css':['ui.css','text/css']};
+const now=()=>Date.now();
+async function read(req){
+  check(req.headers['content-type']?.split(';')[0]==='application/json','JSON erwartet.',415);
+  const parts=[];let size=0;
+  for await(const b of req){size+=b.length;check(size<=300000,'Zu gross.',413);parts.push(b)}
+  try{const value=JSON.parse(Buffer.concat(parts));if(value&&typeof value==='object'&&!Array.isArray(value))return value}catch{}
+  check(false,'Ungültige Anfrage.');
+}
+
+export function createHub({directory,passcode,worker=execute}){
+  check(passcode?.length>=20,'Ein langer Zugangscode ist erforderlich.');
+  fs.mkdirSync(directory,{recursive:true,mode:0o700});
+  const db=new DatabaseSync(path.join(directory,'hub.sqlite'));
+  db.exec(`CREATE TABLE IF NOT EXISTS tokens(id TEXT PRIMARY KEY,label TEXT,scope TEXT,hash TEXT UNIQUE,created INTEGER);
+    CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT,folder TEXT UNIQUE);
+    CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,owner TEXT,kind TEXT,created INTEGER,status TEXT,title TEXT,
+      project TEXT,thread TEXT,mode TEXT,answer TEXT,detail TEXT);
+    UPDATE jobs SET status='error',detail='Server neu gestartet' WHERE status IN ('queued','running');`);
+  const one=(sql,...args)=>db.prepare(sql).get(...args);
+  const all=(sql,...args)=>db.prepare(sql).all(...args);
+  const run=(sql,...args)=>db.prepare(sql).run(...args);
+  const sessions=new Map(),queue=[],limits=new Map();
+  let running=null,closing=false;
+  function limit(id,n){
+    const entry=limits.get(id);
+    if(!entry||entry.until<now())limits.set(id,{until:now()+60000,count:1});
+    else check(++entry.count<=n,'Zu viele Anfragen. Bitte kurz warten.',429);
+  }
+  async function pump(){
+    if(running||closing||!queue.length)return;
+    const job=running=queue.shift();
+    const {id,task,controller}=job;
+    const update=msg=>run('UPDATE jobs SET detail=? WHERE id=?',msg,id);
+    const timeout=setTimeout(()=>controller.abort(),task.kind==='chat'?1800000:180000);
+    run("UPDATE jobs SET status='running',detail='Anmeldung prüfen' WHERE id=?",id);
+    try{
+      const result=await worker(task,controller.signal,update);
+      controller.signal.throwIfAborted();
+      run("UPDATE jobs SET status='done',answer=?,detail='' WHERE id=?",JSON.stringify(result),id);
+      job.resolve(result);
+    }catch(err){
+      const aborted=controller.signal.aborted;
+      const msg=aborted?'Gestoppt oder Zeitlimit erreicht.':/^(Codex|Bitte in der Codex|Keine verwendbare|Unvollständiger)/.test(err.message)?err.message:'Antwort konnte nicht verarbeitet werden.';
+      run('UPDATE jobs SET status=?,detail=? WHERE id=?',aborted?'cancelled':'error',msg,id);
+      job.resolve(null);
+    }finally{clearTimeout(timeout);running=null;if(closing)db.close();else pump()}
+  }
+  function enqueue(owner,task,title,thread=null){
+    check(queue.length<10,'Warteschlange voll.',429);
+    const id=random(12),controller=new AbortController();
+    run('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?)',id,owner,task.kind,now(),'queued',title,task.project||null,thread||id,task.write?'write':'read',null,'Wartet');
+    const result=new Promise(resolve=>queue.push({owner,id,task,controller,resolve}));
+    pump();
+    return {id,result};
+  }
+  function cancel(id){
+    if(running&&running.id===id){running.controller.abort();return}
+    const i=queue.findIndex(j=>j.id===id);
+    if(i<0)return;
+    queue.splice(i,1)[0].resolve(null);
+    run("UPDATE jobs SET status='cancelled',detail='Gestoppt' WHERE id=?",id);
+  }
+  const server=http.createServer(async(req,res)=>{
+    res.setHeader('Cache-Control','no-store');
+    res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'");
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Referrer-Policy','no-referrer');
+    const reply=(object,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(object))};
+    try{
+      const host='127.0.0.1:'+server.address().port;
+      check(req.headers.host===host,'Lokale Adresse erforderlich.',403);
+      const url=req.url, post=req.method==='POST';
+      check(post||req.method==='GET','Methode nicht erlaubt.',405);
+      if(!post&&Object.hasOwn(pages,url)){
+        const [file,type]=pages[url];
+        res.setHeader('Content-Type',type+'; charset=utf-8');
+        return res.end(fs.readFileSync(new URL(file,import.meta.url)));
+      }
+      if(url.startsWith('/v1/')||url==='/api/generate'){
+        const token=req.headers.authorization?.match(/^Bearer (cx_[a-f0-9]{64})$/)?.[1];
+        const key=token&&one('SELECT id,scope FROM tokens WHERE hash=?',hash(token));
+        check(key,'API-Token fehlt oder ist ungültig.',401);
+        limit(key.id,120);
+        if(!post&&/^\/v1\/jobs\/[a-f0-9]{24}$/.test(url)){
+          const job=one('SELECT id,status,answer,detail FROM jobs WHERE id=? AND owner=?',url.split('/').at(-1),key.id);
+          check(job,'Auftrag nicht gefunden.',404);
+          return reply({...job,answer:JSON.parse(job.answer)});
+        }
+        check(post&&['/v1/jobs','/api/generate'].includes(url),'Unbekannter Pfad.',404);
+        check(url!=='/api/generate'||key.scope==='tests','Token hat keine Testberechtigung.',403);
+        const b=await read(req);
+        check(one('SELECT id FROM tokens WHERE id=?',key.id),'Token widerrufen.',401);
+        limit('submit:'+key.id,12);
+        const input=key.scope==='tests'?testInput(b):clean(b.prompt,60000);
+        if(url==='/api/generate')check(!running,'Hub belegt. Bitte erneut versuchen.',409);
+        const job=enqueue(key.id,{kind:key.scope,input},key.scope==='tests'?input.source:input.slice(0,90));
+        if(url==='/v1/jobs')return reply({id:job.id},202);
+        const result=await job.result;
+        check(result,'Codex-Auftrag fehlgeschlagen. Details im Hub prüfen.',502);
+        return reply({run:job.id,...result});
+      }
+      if(post)check(req.headers.origin==='http://'+host,'Ungültige Herkunft.',403);
+      // Cookies are shared across localhost ports. Use an origin-specific session.
+      const sid=hash(req.headers['x-hub-session']||'');
+      if(post&&url==='/login'){
+        limit('login',12);
+        const b=await read(req);
+        check(typeof b.code==='string'&&same(b.code.trim(),passcode),'Zugangscode prüfen.',401);
+        const s=random();
+        sessions.delete(sid);
+        sessions.set(hash(s),now()+8*3600000);
+        return reply({session:s});
+      }
+      check(sessions.get(sid)>now(),'Anmeldung erforderlich.',401);
+      if(!post&&url==='/state')return reply({
+        projects:all('SELECT * FROM projects ORDER BY rowid DESC'),
+        tokens:all('SELECT id,label,scope,created FROM tokens ORDER BY created DESC'),
+        jobs:all('SELECT id,owner,kind,created,status,substr(title,1,100) title,project,thread,mode,detail FROM jobs ORDER BY created DESC LIMIT 100')});
+      if(!post&&url.startsWith('/job/')){
+        const job=one('SELECT * FROM jobs WHERE id=?',url.slice(5));
+        check(job,'Unbekannter Auftrag.',404);
+        return reply({...job,answer:JSON.parse(job.answer)});
+      }
+      check(post,'Unbekannter Pfad.',404);
+      const b=await read(req);
+      if(url==='/logout'){sessions.delete(sid);return reply({ok:true})}
+      if(url==='/status'){
+        const status=await worker({kind:'status'},AbortSignal.timeout(15000),()=>{});
+        return reply({status});
+      }
+      if(url==='/tokens'){
+        check(['tests','ask'].includes(b.scope),'Bereich auswählen.');
+        const secret='cx_'+random();
+        run('INSERT INTO tokens VALUES(?,?,?,?,?)',random(12),clean(b.label,70),b.scope,hash(secret),now());
+        return reply({token:secret},201);
+      }
+      if(url==='/revoke'){
+        run('DELETE FROM tokens WHERE id=?',b.id);
+        for(const j of [...queue,running])if(j&&j.owner===b.id)cancel(j.id);
+        return reply({ok:true});
+      }
+      if(url==='/project'){
+        const folder=clean(b.folder,1000);
+        check(path.isAbsolute(folder)&&!folder.startsWith('\\\\')&&fs.existsSync(folder)&&fs.statSync(folder).isDirectory(),'Lokalen absoluten Ordnerpfad eingeben.');
+        const real=fs.realpathSync(folder);
+        check(real!==path.parse(real).root && !one('SELECT 1 FROM projects WHERE folder=?',real),'Ordner ungültig oder bereits vorhanden.');
+        const id=random(12);
+        run('INSERT INTO projects VALUES(?,?,?)',id,clean(b.name,70),real);
+        return reply({id},201);
+      }
+      if(url==='/cancel'){cancel(b.id);return reply({ok:true})}
+      const p=one('SELECT * FROM projects WHERE id=?',String(b.project||''));
+      check(p&&fs.realpathSync(p.folder)===p.folder,'Projektordner prüfen.');
+      if(url==='/diff'){
+        try{
+          const git=(...args)=>execFileSync('git',['-c','core.fsmonitor=false',...args],{cwd:p.folder,encoding:'utf8',windowsHide:true,timeout:8000,stdio:['ignore','pipe','pipe']});
+          return reply({diff:git('status','--short')+'\n'+git('diff','--no-ext-diff','--no-textconv','HEAD','--')});
+        }catch{check(false,'Git-Diff nicht verfügbar. Prüfe Repository und Grösse.')}
+      }
+      check(url==='/chat','Unbekannter Pfad.',404);
+      let history='';
+      if(b.thread){
+        const rows=all("SELECT title,answer FROM jobs WHERE owner='browser' AND thread=? AND project=? AND status='done' ORDER BY created DESC LIMIT 5",b.thread,p.id);
+        check(rows.length,'Gespräch nicht gefunden.');
+        history=JSON.stringify(rows.reverse().map(r=>[r.title,JSON.parse(r.answer)])).slice(-24000);
+      }
+      const input=clean(b.prompt,30000);
+      const job=enqueue('browser',{kind:'chat',project:p.id,directory:p.folder,write:b.write===true,input,history},input,b.thread);
+      reply({id:job.id},202);
+    }catch(e){reply({error:e.status?e.message:'Vorgang fehlgeschlagen. Bitte Codex CLI und Projektpfad prüfen.'},e.status||500)}
+  });
+  server.on('close',()=>{closing=true;for(const j of [...queue])cancel(j.id);if(running)running.controller.abort();else db.close()});
+  return server;
+}
+
+if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename){
+  const passcode=randomBytes(18).toString('base64url');
+  const port=Number(process.env.HUB_PORT||4321);
+  const url='http://127.0.0.1:'+port;
+  const app=createHub({passcode,directory:path.resolve(import.meta.dirname,'.data')});
+  app.listen(port,'127.0.0.1',()=>{
+    console.log('Codex Hub · '+url+'\nPersönlicher Zugangscode für diesen Start:\n\n'+passcode+'\n\nFenster offen lassen. Code nicht teilen.');
+    if(process.platform==='win32'&&process.argv.includes('--open'))
+      execFile('rundll32.exe',['url.dll,FileProtocolHandler',url],{windowsHide:true},()=>{});
+  });
+}

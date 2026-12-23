@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codex Hub</title><link rel="stylesheet" href="/ui.css">
+<body>
+<form id="login" class="card" hidden>
+<b class="brand">⌘ &nbsp; Codex Hub</b><h1>Willkommen zurück</h1>
+<p>Den Zugangscode findest du im Terminalfenster, das sich beim Start des Hubs geöffnet hat.</p>
+<label>Zugangscode<input type="password" autocomplete="off" required id="code"></label>
+<button class="primary">Anmelden →</button></form>
+<div id="app" hidden>
+<aside><b class="brand">⌘ &nbsp; Codex Hub</b>
+<button id="fresh">＋ &nbsp; Neues Gespräch</button>
+<button id="keys">⚿ &nbsp; API-Zugänge</button>
+<small>LETZTE AUFTRÄGE</small><nav id="recent"></nav>
+<button id="status">Anmeldung prüfen</button><button id="logout">Abmelden</button></aside>
+<main>
+<header><select aria-label="Projekt" id="projects"></select><button id="add">＋ Projekt</button><button id="diff">Git-Diff</button></header>
+<section id="chat">
+<article id="feed"></article>
+<form id="composer"><textarea id="prompt" required maxlength="30000" placeholder="Was soll Codex erledigen?" aria-label="Auftrag"></textarea>
+<footer><select id="mode" aria-label="Berechtigungen"><option value="read">Nur lesen</option><option value="write">Projekt bearbeiten</option></select><button class="primary">Senden ↑</button></footer></form>
+</section>
+<section id="api" hidden><h1>API-Zugänge</h1>
+<p>Erstelle pro Anwendung einen eigenen Token. Automatisierungen erhalten nur den mitgeschickten Text und können keine Projektordner auswählen.</p>
+<form id="issue" class="card"><label>Name<input id="label" required maxlength="70" placeholder="z. B. Testwerk"></label>
+<label>Berechtigung<select id="scope"><option value="tests">Testvorschläge</option><option value="ask">Textanfragen</option></select></label>
+<button class="primary">Token erstellen</button></form>
+<div id="tokens"></div>
+<h3>Testwerk verbinden</h3><p>Wähle in den lokalen Projekteinstellungen von Testwerk das Modell <code>codex-local</code> und füge dort den Token für Testvorschläge ein. Lass beide Programme geöffnet.</p>
+<h3>Eigene Automatisierung</h3><pre>POST /v1/jobs
+Authorization: Bearer DEIN_TOKEN
+Content-Type: application/json
+
+{"prompt":"Erkläre diese Funktion …"}</pre>
+<p>Für dieses Beispiel brauchst du einen Token für Textanfragen. Rufe das Ergebnis mit demselben Token über <code>GET /v1/jobs/{id}</code> ab.</p></section>
+</main></div>
+<dialog id="modal"><button class="right" id="close">Schliessen</button><h2 id="heading"></h2>
+<form id="projectForm"><label>Projektname<input id="name" required maxlength="70"></label>
+<label>Lokaler Ordner<input id="folder" required placeholder="C:\workplace\mein-projekt"></label>
+<p>Wähle nur vertrauenswürdige Projektordner. Im Bearbeitungsmodus darf Codex Dateien ändern und Befehle ausführen.</p>
+<button class="primary">Hinzufügen</button></form><pre id="output"></pre><button id="copy">Kopieren</button><p id="warning" role="alert"></p></dialog>
+<div id="notice" role="alert" hidden></div><script type="module" src="/ui.js"></script></body></html>

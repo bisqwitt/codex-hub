@@ -1,0 +1,30 @@
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;background:#f7f8fa;color:#19253a;font:15px/1.55 system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit;background:white;border:1px solid #d9dfe7;border-radius:10px;padding:10px 14px;max-width:100%}
+button,select{cursor:pointer}button:hover{background:#eef0f6}button:disabled{opacity:.55}
+.primary{background:#2459dd;color:white;border-color:transparent;font-weight:600}.primary:hover{background:#1948be}
+h1,h2,h3{letter-spacing:-.035em;margin:16px 0 8px}p,small{color:#617086}
+.card,dialog,#composer{background:white;border:1px solid #dee4ed;border-radius:18px;padding:24px;box-shadow:0 8px 32px #17223908}
+#login,dialog{width:min(92vw,480px)}#login{margin:15vh auto;padding:32px}
+label{display:block;font-weight:600;font-size:14px;margin-bottom:18px}label input,label select{margin-top:6px;width:100%;font-weight:400}
+.brand{display:block;font-size:19px;letter-spacing:-.04em;margin:4px 8px 20px}
+#app{display:grid;grid-template-columns:255px 1fr;height:100dvh}
+aside{background:#121e31;color:#f5f8ff;display:flex;flex-direction:column;padding:20px 14px;min-height:0}
+aside button{background:none;border:0;text-align:left;width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:#dae2ee;font-size:14px}
+aside button:hover,aside .active,#fresh{background:#253651}aside small{letter-spacing:.1em;font-size:11px;margin:28px 12px 10px;color:#93a4c1}
+nav{overflow:auto;flex:1}
+main,#chat{display:flex;flex-direction:column;min-width:0;min-height:0;flex:1}
+header,footer{display:flex;gap:10px;align-items:center}
+header{padding:16px 4%;border-bottom:1px solid #e1e5ed;background:white}
+header select{min-width:0}#diff{margin-left:auto}
+article,#api{overflow:auto;flex:1;padding:32px max(5%,(100% - 800px)/2)}
+#composer{width:min(90%,800px);margin:14px auto 26px;padding:14px}
+textarea{width:100%;border:0;resize:vertical;min-height:86px;max-height:33vh}
+footer{justify-content:space-between;font-size:14px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.65 Consolas,monospace;background:#edf0f6;border-radius:12px;padding:16px}
+#feed pre{background:white;border:1px solid #e0e6ec}
+#feed .question{background:#e5edff;border:none;margin-left:10%;font:inherit}
+.right{float:right}dialog::backdrop{background:#0d1b335c}dialog{color:inherit;width:min(94vw,660px)}
+#notice{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);padding:12px 20px;background:#172844;color:white;border-radius:10px}
+#warning{color:#b33125}.row{padding:18px 0;border-bottom:1px solid #dce1eb;overflow-wrap:anywhere}
+@media(max-width:700px){#app{grid-template-columns:1fr;grid-template-rows:auto 1fr}aside{display:flex;flex-direction:row;flex-wrap:wrap;padding:5px}aside button{width:auto;font-size:12px;padding:8px}aside small,aside .brand{display:none}nav{order:5;flex-basis:100%;white-space:nowrap}nav button{max-width:150px}header{font-size:12px;padding:8px}#composer{margin:6px auto;padding:6px}footer select,footer button{font-size:12px}}
