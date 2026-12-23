@@ -31,7 +31,7 @@ Do not introduce syntax errors or forced exceptions. No production changes. No c
 Return JSON according to the supplied schema. Input:\n`+JSON.stringify(task.input)};
   }
   if(task.kind==='ask')return {prompt:'Answer the coding question from supplied text only. Do not use any tools or files.\n'+task.input};
-  return {prompt:'Work in the selected project. Do not disclose secrets. Answer in the language of the latest request.\n'
+  return {prompt:'Work in the selected project. Do not disclose secrets. Answer in the language of the latest request. Use Markdown, language-tagged code fences and fenced mermaid blocks for diagrams when helpful.\n'
     +(task.history?'Earlier conversation for context:\n'+task.history+'\n':'')+'Current request:\n'+task.input};
 }
 
@@ -44,10 +44,23 @@ export function validateProposal(text,source) {
   return {test:p.test,destination,review:p.review,mutations:p.mutations};
 }
 
+export const validModel=id=>typeof id==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(id);
+export function availableModels(home=process.env.CODEX_HOME||path.join(os.homedir(),'.codex')){
+  try{
+    const {models}=JSON.parse(readFileSync(path.join(home,'models_cache.json'),'utf8'));
+    return models.filter(m=>m.visibility==='list'&&validModel(m.slug))
+      .map(m=>({id:m.slug,label:m.display_name||m.slug}));
+  }catch{return []}
+}
+
 export function commandArgs(task,dir) {
   const args=['exec','--ignore-user-config','--ephemeral','--skip-git-repo-check','--json',
     '--sandbox',task.kind==='chat'&&task.write?'workspace-write':'read-only',
     '--output-last-message',path.join(dir,'reply.txt')];
+  if(task.kind==='chat'&&task.model){
+    if(!validModel(task.model))throw Error('Codex Modell ungültig.');
+    args.push('--model',task.model);
+  }
   if(task.kind!=='chat')args.push('--disable','shell_tool','--disable','unified_exec','--no-subagents','--web-search','disabled');
   if(task.kind==='tests')args.push('--output-schema',path.join(dir,'schema.json'));
   return [...args,'-'];
@@ -108,7 +121,7 @@ export async function execute(task,signal,notify,runner=runCli){
     const opts={env:environment(),cwd:dir};
     const ok=await runner(['login','status'],opts,'',signal,notify);
     if(!ok)throw Error('Bitte in der Codex CLI mit ChatGPT anmelden.');
-    if(task.kind==='status')return 'ChatGPT verbunden';
+    if(task.kind==='status')return task.includeModels?{status:'ChatGPT verbunden',models:availableModels()}:'ChatGPT verbunden';
     signal.throwIfAborted();
     const {prompt,schema}=prepare(task);
     if(schema)writeFileSync(path.join(dir,'schema.json'),JSON.stringify(schema));

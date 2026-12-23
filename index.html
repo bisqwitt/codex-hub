@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Codex Hub</title><link rel="stylesheet" href="/ui.css">
+<title>Codex Hub</title><link rel="stylesheet" href="/github-dark.min.css"><link rel="stylesheet" href="/ui.css">
 <body>
 <form id="login" class="card" hidden>
-<b class="brand">⌘ &nbsp; Codex Hub</b><h1>Willkommen zurück</h1>
+<b class="brand">Codex <em>Hub</em></b><h1>Willkommen zurück</h1>
 <p id="loginHint">Den Zugangscode findest du im Terminalfenster, das sich beim Start des Hubs geöffnet hat.</p>
 <label>Zugangscode<input type="password" autocomplete="off" required id="code"></label>
 <button class="primary">Anmelden →</button></form>
 <div id="app" hidden>
-<aside><b class="brand">⌘ &nbsp; Codex Hub</b>
+<aside><b class="brand">Codex <em>Hub</em></b>
 <a href="https://bisqwitt.dev/" id="lobbyLink" hidden>← Bisqwitt Lobby</a>
 <button id="fresh">＋ &nbsp; Neues Gespräch</button>
 <button id="keys">⚿ &nbsp; API-Zugänge</button>
@@ -20,7 +20,7 @@
 <section id="chat">
 <article id="feed"></article>
 <form id="composer"><textarea id="prompt" required maxlength="30000" placeholder="Was soll Codex erledigen?" aria-label="Auftrag"></textarea>
-<footer><select id="mode" aria-label="Berechtigungen"><option value="read">Nur lesen</option><option value="write">Projekt bearbeiten</option></select><button class="primary">Senden ↑</button></footer></form>
+<footer><select id="model" aria-label="Modell"><option value="">Standardmodell</option></select><input hidden id="modelId" placeholder="Modell-ID" aria-label="Eigene Modell-ID" required disabled pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,79}"><select id="mode" aria-label="Berechtigungen"><option value="read">Nur lesen</option><option value="write">Projekt bearbeiten</option></select><button class="primary" aria-label="Senden">↑</button></footer></form>
 </section>
 <section id="api" hidden><h1>API-Zugänge</h1>
 <p>Erstelle pro Anwendung einen eigenen Token. Automatisierungen erhalten nur den mitgeschickten Text und können keine Projektordner auswählen.</p>
@@ -63,4 +63,4 @@ Content-Type: application/json
 <button id="pushSubmit" class="primary">Commit &amp; Push</button>
 </form>
 <p id="warning" role="alert"></p></dialog>
-<div id="notice" role="alert" hidden></div><script type="module" src="/ui.js"></script></body></html>
+<div id="notice" role="alert" hidden></div><script src="/marked.umd.js"></script><script src="/purify.min.js"></script><script src="/highlight.min.js"></script><script type="module" src="/ui.js"></script></body></html>

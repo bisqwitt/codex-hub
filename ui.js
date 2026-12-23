@@ -153,15 +153,146 @@ async function refresh(){
  }else{
    const result=job.kind==='chat'?await api('/thread/'+job.thread):{jobs:[await api('/job/'+job.id)],total:1};
    if(v!==version)return;
-   feed.innerHTML=(result.total>result.jobs.length?'<p>Die letzten '+result.jobs.length+' von '+result.total+' Aufträgen werden angezeigt.</p>':'')+result.jobs.map(j=>'<small>'+new Date(j.created).toLocaleString('de-CH')+' · '+(j.kind==='chat'?(j.mode==='write'?'Projekt bearbeiten':'Nur lesen'):'API · '+j.kind)+'</small><pre class="question">'+esc(j.title)+'</pre><b>Codex · '+labels[j.status]+'</b> '+esc(j.detail)+(busy(j)?' <button data-id="'+j.id+'">Stoppen</button>':'')+(j.answer?'<pre>'+esc(typeof j.answer==='string'?j.answer:JSON.stringify(j.answer,null,2))+'</pre>':'')).join('');
-   feed.scrollTop=feed.scrollHeight;
+   const follow=feed.dataset?.job!==job.id||feed.scrollHeight-feed.clientHeight-feed.scrollTop<60;
+   const position=feed.scrollTop;
+   if(feed.dataset)feed.dataset.job=job.id;
+   const omitted=result.total>result.jobs.length;
+   if(!feed.querySelectorAll){
+     feed.innerHTML=result.jobs.map(turn).join('');
+   }else{
+     // Keep completed messages mounted so progress updates preserve diagrams and selections.
+     const nodes=Array.from(feed.querySelectorAll('.turn'));
+     if(!nodes.length||nodes[0].dataset.key!==result.jobs[0]?.id||!!feed.querySelector('.omitted')!==omitted){
+       feed.innerHTML=omitted?'<p class="omitted">Die letzten '+result.jobs.length+' von '+result.total+' Aufträgen werden angezeigt.</p>':'';
+       nodes.length=0;
+     }
+     result.jobs.forEach((item,i)=>{
+       const old=nodes[i];
+       if(old?.dataset.key===item.id&&old.dataset.done==='true')return;
+       const template=document.createElement('template');
+       template.innerHTML=turn(item);
+       const node=template.content.firstElementChild;
+       node.dataset.key=item.id;
+       node.dataset.done=String(!busy(item));
+       if(old)old.replaceWith(node);
+       else feed.append(node);
+       if(item.answer)renderAnswer(node.querySelector('.answer'),item.answer);
+     });
+     nodes.slice(result.jobs.length).forEach(node=>node.remove());
+   }
+   feed.scrollTop=follow?feed.scrollHeight:position;
  }
  last=signature;
  }finally{if(v===version&&!$('app').hidden)poll=setTimeout(()=>refresh().catch(e=>message(e.message)),2500)}
 }
 
+function setModels(models=[]){
+ const select=$('model');
+ if(!select.add)return;
+ const previous=select.value||localStorage.getItem('hub.model')||'';
+ if(!select.onchange)$('modelId').value=localStorage.getItem('hub.modelId')||'';
+ select.length=1;
+ for(const {id,label} of models)select.add(new Option(label,id));
+ select.add(new Option('Eigene Modell-ID …','custom'));
+ select.value=previous;
+ if(select.selectedIndex<0)select.value='';
+ select.onchange=()=>{
+   $('modelId').hidden=$('modelId').disabled=select.value!=='custom';
+   localStorage.setItem('hub.model',select.value);
+ };
+ $('modelId').onchange=()=>localStorage.setItem('hub.modelId',$('modelId').value);
+ select.onchange();
+}
+const selectedModel=()=>$('model').value==='custom'?$('modelId').value:$('model').value;
+$('prompt').onkeydown=e=>{
+ if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.repeat){
+   e.preventDefault();
+   const send=$('composer').querySelector('button');
+   if(!send.disabled)$('composer').requestSubmit(send);
+ }
+};
+
+function copyButton(source){
+ const button=document.createElement('button');
+ button.textContent='Kopieren';
+ button.onclick=async()=>{
+   try{
+     await navigator.clipboard.writeText(source);
+     button.textContent='Kopiert';
+     setTimeout(()=>button.textContent='Kopieren',1600);
+   }catch{message('Kopieren nicht möglich. Bitte Text markieren.')}
+ };
+ return button;
+}
+function addDiagram(pre,source){
+ const frame=document.createElement('iframe');
+ frame.setAttribute('sandbox','allow-scripts');
+ frame.title='Mermaid-Diagramm';
+ frame.src='/diagram.html';
+ frame.loading='lazy';
+ const details=document.createElement('details');
+ const summary=document.createElement('summary');
+ summary.textContent='Diagrammcode';
+ details.append(summary);
+ pre.before(frame,details);
+ details.append(pre);
+ frame.onload=()=>{
+   const {port1,port2}=new MessageChannel();
+   port1.onmessage=({data})=>{
+     if(!Number.isFinite(data)||data<=0){
+       frame.remove();
+       details.open=true;
+       summary.textContent='Diagramm nicht lesbar · Quelltext';
+     }else frame.height=Math.min(data+8,900);
+   };
+   frame.contentWindow.postMessage(source,'*',[port2]);
+ };
+}
+function renderAnswer(container,value){
+ const source=typeof value==='string'?value:JSON.stringify(value,null,2);
+ if(typeof value!=='string'){
+   const pre=document.createElement('pre');
+   pre.textContent=source;
+   container.append(pre);
+ }else{
+   try{
+     const renderer=new marked.Renderer();
+     renderer.html=({text})=>esc(text);
+     renderer.image=({text})=>esc(text);
+     container.innerHTML=DOMPurify.sanitize(marked.parse(source,{renderer}),{
+       ALLOWED_TAGS:'p br strong em del ul ol li h1 h2 h3 h4 h5 h6 hr blockquote pre code a table thead tbody tr th td'.split(' '),
+       ALLOWED_ATTR:['class','href','start'],ALLOW_DATA_ATTR:false,ALLOWED_URI_REGEXP:/^https?:\/\//i
+     });
+     for(const link of container.querySelectorAll('a[href]')){
+       link.target='_blank';link.rel='noopener noreferrer';
+     }
+     for(const code of container.querySelectorAll('pre > code')){
+       const pre=code.parentNode, raw=code.textContent;
+       const lang=code.className.replace(/^language-/,'');
+       const bar=document.createElement('div');
+       bar.className='codebar';
+       bar.append(lang||'Text',copyButton(raw));
+       pre.before(bar);
+       if(lang==='mermaid'&&raw.length<40000)addDiagram(pre,raw);
+       else if(lang&&hljs.getLanguage(lang)&&raw.length<60000)hljs.highlightElement(code);
+     }
+   }catch{container.textContent=source}
+ }
+ container.append(copyButton(source));
+}
+function turn(j){
+ const info=[new Date(j.created).toLocaleString('de-CH'),j.kind==='chat'?(j.mode==='write'?'Projekt bearbeiten':'Nur lesen'):'API · '+j.kind,j.model].filter(Boolean);
+ return '<section class="turn"><div class="question">'+esc(j.title)+'</div><small>'+esc(info.join(' · '))+'</small>'+
+   '<div class="author"><b>Codex</b> '+(j.status==='done'?'':esc(labels[j.status]+' · '+j.detail))+
+   (busy(j)?' <button data-id="'+j.id+'">Stoppen</button>':'')+'</div><div class="answer"></div></section>';
+}
+
 async function status(){
- try{$('status').textContent='● '+(await api('/status',{})).status}
+ try{
+   const result=await api('/status',{});
+   $('status').textContent='● '+result.status;
+   setModels(result.models);
+ }
  catch{$('status').textContent='○ CLI prüfen';message('Codex CLI prüfen und mit ChatGPT anmelden.')}
 }
 bind('login',async()=>{const {session}=await api('/login',{code:$('code').value});sessionStorage.setItem('hub',session);$('code').value='';await refresh();status()});
@@ -315,10 +446,14 @@ bind('githubDeployment',async()=>{
    'Commit: '+result.sha+'\n\n'+(result.reported.length?result.reported.map(row=>row.name+': '+row.state).join('\n'):'GitHub meldet noch keinen Status. Prüfe das Deployment direkt in Railway.'));
 });
 bind('composer',async()=>{
- const {id,thread}=await api('/chat',{project:$('projects').value,prompt:$('prompt').value,write:$('mode').value==='write',thread:currentThread||undefined,folder:activeFolder||null});
+ const {id,thread}=await api('/chat',{project:$('projects').value,prompt:$('prompt').value,model:selectedModel()||undefined,write:$('mode').value==='write',thread:currentThread||undefined,folder:activeFolder||null});
  current=id;currentThread=thread||id;$('prompt').value='';await refresh();
 });
-bind('feed',async e=>{if(e.target.dataset.id){await api('/cancel',{id:e.target.dataset.id});await refresh()}});
+$('feed').onclick=async e=>{
+ if(!e.target.dataset.id)return;
+ try{await api('/cancel',{id:e.target.dataset.id});await refresh()}
+ catch(error){message(error.message)}
+};
 bind('issue',async()=>{
  const data=await api('/tokens',{label:$('label').value,scope:$('scope').value});
  show('Token jetzt kopieren – nur einmal sichtbar',data.token);$('label').value='';await refresh();

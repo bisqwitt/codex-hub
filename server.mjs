@@ -4,7 +4,7 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {execFile,execFileSync} from 'node:child_process';
-import {execute,testInput} from './worker.mjs';
+import {execute,testInput,validModel} from './worker.mjs';
 import {requireValue as check,clean} from './validation.mjs';
 import {validPassword} from './password.mjs';
 import {createSsoClient} from './sso-client.mjs';
@@ -16,6 +16,10 @@ const random=(n=32)=>randomBytes(n).toString('hex');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const same=(a,b)=>timingSafeEqual(Buffer.from(hash(a)),Buffer.from(hash(b)));
 const pages={'/':['index.html','text/html'],'/ui.js':['ui.js','text/javascript'],'/ui.css':['ui.css','text/css']};
+for(const file of ['marked.umd.js','highlight.min.js','purify.min.js','mermaid.min.js','github-dark.min.css'])
+  pages['/'+file]=['vendor/'+file,file.endsWith('.css')?'text/css':'text/javascript'];
+pages['/diagram.html']=['diagram.html','text/html'];
+pages['/diagram.js']=['diagram.js','text/javascript'];
 const now=()=>Date.now();
 async function read(req){
   check(req.headers['content-type']?.split(';')[0]==='application/json','JSON erwartet.',415);
@@ -54,6 +58,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
   const one=(sql,...args)=>db.prepare(sql).get(...args);
   const all=(sql,...args)=>db.prepare(sql).all(...args);
   const run=(sql,...args)=>db.prepare(sql).run(...args);
+  if(!all('PRAGMA table_info(jobs)').some(c=>c.name==='model'))db.exec('ALTER TABLE jobs ADD COLUMN model TEXT');
   function getFolder(id){
     const folder=typeof id==='string'&&one('SELECT * FROM conversation_folders WHERE id=?',id);
     check(folder,'Projektordner nicht gefunden.',404);
@@ -132,7 +137,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
     check(queue.length<10,'Warteschlange voll.',429);
     check(!gitBusy,'GitHub Vorgang laeuft. Bitte kurz warten.',409);
     const id=random(12),controller=new AbortController();
-    run('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?)',id,owner,task.kind,now(),'queued',title,task.project||null,thread||id,task.write?'write':'read',null,'Wartet');
+    run('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',id,owner,task.kind,now(),'queued',title,task.project||null,thread||id,task.write?'write':'read',null,'Wartet',task.model||null);
     const result=new Promise(resolve=>queue.push({owner,id,task,controller,resolve}));
     pump();
     return {id,result};
@@ -163,6 +168,10 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
       if(sso&&await sso.navigation(req,res,url))return;
       if(!post&&Object.hasOwn(pages,url)){
         const [file,type]=pages[url];
+        if(url==='/diagram.html'){
+          res.removeHeader('X-Frame-Options');
+          res.setHeader('Content-Security-Policy',"sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'");
+        }
         res.setHeader('Content-Type',type+'; charset=utf-8');
         const contents=fs.readFileSync(new URL(file,import.meta.url));
         return res.end(sso&&url==='/'?contents.toString('utf8').replace('<body>','<body data-sso="true">'):contents);
@@ -283,8 +292,8 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         return reply({ok:true});
       }
       if(url==='/status'){
-        const status=await worker({kind:'status'},AbortSignal.timeout(remoteWorkspace?120000:15000),()=>{});
-        return reply({status});
+        const status=await worker({kind:'status',includeModels:true},AbortSignal.timeout(remoteWorkspace?120000:15000),()=>{});
+        return reply(typeof status==='string'?{status}:status);
       }
       if(url==='/tokens'){
         check(['tests','ask'].includes(b.scope),'Bereich auswählen.');
@@ -389,7 +398,8 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         check(targetFolder.project_id===p.id,'Verbinde zuerst das richtige Arbeitsprojekt mit diesem Ordner.',409);
       }
       const input=clean(b.prompt,30000);
-      const job=enqueue('browser',{kind:'chat',project:p.id,directory:p.folder,write:b.write===true,input,history},input,b.thread);
+      check(b.model==null||validModel(b.model),'Ungültiges Modell.');
+      const job=enqueue('browser',{kind:'chat',model:b.model,project:p.id,directory:p.folder,write:b.write===true,input,history},input,b.thread);
       if(targetFolder)run('INSERT INTO conversation_folder_threads(thread,folder_id) VALUES(?,?)',job.id,targetFolder.id);
       reply({id:job.id,thread:b.thread||job.id},202);
     }catch(e){reply({error:e.status?e.message:'Vorgang fehlgeschlagen. Bitte Codex CLI und Projektpfad prüfen.'},e.status||500)}

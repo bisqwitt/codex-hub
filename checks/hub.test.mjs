@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createHub} from '../server.mjs';
-import {execute} from '../worker.mjs';
+import {execute,commandArgs,availableModels} from '../worker.mjs';
 import vm from 'node:vm';
 
 test('hub page signs in and issues a one-time token using the tab session',async()=>{
@@ -78,7 +78,10 @@ test('browser authentication, workspace and isolated API permissions',async t=>{
  await r('/login',{code:'incorrect'},401);
  await r('/login',{code:passcode});
  const {id:project}=await r('/project',{name:'Demo',folder:directory},201);
- const {id}=await r('/chat',{project,prompt:'hello',write:true},202);
+ await r('/chat',{project,prompt:'invalid',model:'--help'},400);
+ const {id}=await r('/chat',{project,prompt:'hello',write:true,model:'test-model'},202);
+ assert.equal(calls[0].model,'test-model');
+ assert.equal((await r('/thread/'+id)).jobs[0].model,'test-model');
  assert.equal((await r('/job/'+id)).answer,'OK');
  await r('/chat',{project,prompt:'next',thread:id},202);
  assert.match(calls[1].history,/hello/);
@@ -121,4 +124,19 @@ test('CLI receives isolated API options and a validated structured response',asy
  };
  const task={kind:'tests',input:{source:'tax.py',code:'return amount * 0.2'}};
  assert.deepEqual(await execute(task,new AbortController().signal,()=>{},runner),proposal);
+});
+
+test('chat model selection respects CLI visibility and leaves automation defaults intact',t=>{
+ const home=fs.mkdtempSync(path.join(os.tmpdir(),'hub-models-'));
+ t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+ assert.deepEqual(availableModels(home),[]);
+ fs.writeFileSync(path.join(home,'models_cache.json'),JSON.stringify({models:[
+   {slug:'test-model',visibility:'list',display_name:'Test'},
+   {slug:'hidden',visibility:'hide'},{slug:'--help',visibility:'list'}
+ ]}));
+ assert.deepEqual(availableModels(home),[{id:'test-model',label:'Test'}]);
+ assert.deepEqual(commandArgs({kind:'chat',model:'test-model'},home).slice(-3),['--model','test-model','-']);
+ assert.throws(()=>commandArgs({kind:'chat',model:'--help'},home));
+ assert.ok(!commandArgs({kind:'chat'},home).includes('--model'));
+ assert.ok(!commandArgs({kind:'ask',model:'test-model'},home).includes('--model'));
 });

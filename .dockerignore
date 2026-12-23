@@ -7,3 +7,8 @@
 !checks/
 !checks/*.test.mjs
 !start.sh
+
+!vendor/
+!vendor/*
+!diagram.html
+!diagram.js

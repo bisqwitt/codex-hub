@@ -131,3 +131,11 @@ Nur derselbe Token kann seine Aufträge über die API abrufen. Widerrufen stoppt
 ## Daten und Grenzen
 
 Die lokale SQLite-Datei `.data/hub.sqlite` enthält Projektpfade, Gesprächsinhalte und Ergebnisse im Klartext sowie Hashes der API-Tokens. Codex verarbeitet eingesandten Code und Kontext über die angemeldete Sitzung bei OpenAI. Keine Geheimnisse mitsenden. Keine Portweiterleitung oder öffentlichen Tunnel einrichten. Für externes Hosting müssen insbesondere Anmeldeverfahren, HTTPS, Dateizugriff und Prozessisolation neu geprüft werden.
+
+## Chat und Modelle
+
+Enter sendet die Nachricht, Umschalt + Enter fügt eine Zeile ein. Das Modellmenü nutzt die sichtbaren Einträge aus dem lokalen Codex-Modellcache des Workers. Bei leerem Cache das Standardmodell nutzen und nach dem ersten Auftrag die Anmeldung erneut prüfen oder eine eigene Modell-ID eintragen. Die Auswahl bleibt im Browser gespeichert. API-Aufträge verwenden weiter ihr bisheriges Standardmodell.
+
+Für Railway den Worker wie unter GitHub mit `node provision-sandbox.mjs --resume <Sandbox-ID>` aktualisieren und den Hub neu deployen. Ein alter Worker ignoriert die Modellwahl.
+
+Der Browser rendert Markdown und Code lokal. Mermaid-Diagramme in Codeblöcken mit der Sprache `mermaid` laufen in einem isolierten Frame. Die Dateien unter vendor stammen aus marked 18.4.4, DOMPurify 3.5.2, Mermaid 13.0.0 und @highlightjs/cdn-assets 11.13.0.
