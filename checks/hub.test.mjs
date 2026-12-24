@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createHub} from '../server.mjs';
-import {execute,commandArgs,availableModels,listModels} from '../worker.mjs';
+import {execute,commandArgs,availableModels,listModels,runCli} from '../worker.mjs';
 import vm from 'node:vm';
 
 test('hub page signs in and issues a one-time token using the tab session',async()=>{
@@ -156,4 +156,55 @@ test('Codex model list handles pagination and excludes hidden and invalid IDs',a
    {id:'first',label:'First'},{id:'second',label:'second'}
  ]);
  assert.deepEqual(await listModels({},signal,[process.execPath,'-e','process.exit(1)']),[]);
+});
+
+const metrics={input_tokens:120,cached_input_tokens:40,output_tokens:30,reasoning_output_tokens:10};
+test('API usage counts requests, jobs and reported tokens without leaking credentials or losing revoked keys',async t=>{
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'hub-usage-'));
+ const worker=async(task,signal,notify)=>{
+   if(task.input==='missing')return 'OK';
+   notify(null,metrics);
+   return task.kind==='tests'?proposal:'OK';
+ };
+ const {request:r}=await serve(t,createHub({directory,passcode,worker}));
+ t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+ await r('/api-usage',undefined,401);
+ await r('/login',{code:passcode});
+ const a=await r('/tokens',{label:'Automation A',scope:'ask'},201);
+ const b=await r('/tokens',{label:'Automation B',scope:'tests'},201);
+ const idA=(await r('/state')).tokens.find(k=>k.label==='Automation A').id;
+ const job=await r('/v1/jobs',{prompt:'Explain something'},202,a.token);
+ await r('/v1/jobs/'+job.id,undefined,200,a.token);
+ await r('/v1/jobs',{prompt:'missing'},202,a.token);
+ await r('/api/generate',{},403,a.token);
+ await r('/api/generate',{source:'tax.py',code:'SECRET SOURCE',diff:'SECRET DIFF',framework:'pytest',language:'Python'},200,b.token);
+ await r('/revoke',{id:idA});
+ await r('/v1/jobs',{prompt:'invalid'},401,a.token);
+ const report=await r('/api-usage?days=all');
+ assert.deepEqual({...report.totals},{requests:5,jobs:3,measured:2,polls:1,errors:1,input_tokens:240,output_tokens:60,cached_input_tokens:80,reasoning_output_tokens:20});
+ assert.equal(report.keys.find(k=>k.id===idA).active,0);
+ assert.equal(report.rows.find(r=>r.job_id===job.id).description,'Explain something');
+ assert.ok(report.rows.some(r=>r.job_status==='done'&&r.description==='missing'&&r.input_tokens===null));
+ assert.ok(report.rows.some(r=>r.scope==='tests'&&r.description.includes('tax.py')));
+ for(const secret of [a.token,b.token,'SECRET SOURCE','SECRET DIFF'])assert.ok(!JSON.stringify(report).includes(secret));
+ const filtered=await r('/api-usage?days=7&token='+idA);
+ assert.equal(filtered.totals.requests,4);
+ assert.equal(filtered.totals.input_tokens,120);
+ assert.equal(filtered.rows.length,4);
+ await r('/logout',{});
+ await r('/api-usage?days=all',undefined,401);
+});
+
+test('CLI JSON usage event is forwarded without changing the worker result',async()=>{
+ const original=process.env.CODEX_BIN;
+ process.env.CODEX_BIN=process.execPath;
+ const received=[];
+ try{
+   const script='console.log(JSON.stringify({type:"turn.completed",usage:{input_tokens:10,output_tokens:4,cached_input_tokens:2}}))';
+   assert.equal(await runCli(['-e',script],{env:process.env},'',AbortSignal.timeout(5000),(message,usage)=>received.push(usage)),true);
+   assert.deepEqual(received,[{input_tokens:10,output_tokens:4,cached_input_tokens:2}]);
+ }finally{
+   if(original===undefined)delete process.env.CODEX_BIN;
+   else process.env.CODEX_BIN=original;
+ }
 });

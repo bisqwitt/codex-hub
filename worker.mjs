@@ -144,6 +144,7 @@ export function runCli(args,options,input,signal,notify) {
       try{
         const event=JSON.parse(line);
         if(event.type==='turn.started')notify('Codex arbeitet');
+        if(event.type==='turn.completed'&&event.usage)notify(null,event.usage);
         if(event.type==='item.started'&&event.item?.type==='command_execution')notify('Befehl läuft');
         if(event.type==='item.completed'&&event.item?.type==='command_execution')notify('Befehl beendet · Exit '+event.item.exit_code);
         if(event.item?.type==='file_change')notify('Dateiänderung');

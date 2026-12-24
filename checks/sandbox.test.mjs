@@ -42,7 +42,8 @@ function mockApi({broken=false}={}){
    if(route==='/http/exec/'+name+'/logs'){
      const text=[
        {type:'stdout',seq:1,data:JSON.stringify({type:'progress',message:'Codex arbeitet'})+'\n'},
-       {type:'stdout',seq:2,data:JSON.stringify({type:'result',ok:true,value:'remote response'})+'\n'},
+       {type:'stdout',seq:2,data:JSON.stringify({type:'usage',usage:{input_tokens:42,output_tokens:8}})+'\n'},
+       {type:'stdout',seq:3,data:JSON.stringify({type:'result',ok:true,value:'remote response'})+'\n'},
        ...(!broken?[{type:'exit',exitCode:0}]:[])
      ].map(v=>JSON.stringify(v)).join('\n')+'\n';
      const bytes=new TextEncoder().encode(text);
@@ -60,8 +61,9 @@ const task={kind:'chat',directory:'/data/projects/start',write:false,input:'user
 test('remote worker uses project-scoped Railway API, fixed command, stdin payload and streamed result',async()=>{
  const {fetchApi,calls}=mockApi();
  const worker=createSandboxWorker({sandboxId,environmentId,projectToken,fetchApi});
- const progress=[];
- assert.equal(await worker(task,AbortSignal.timeout(2000),v=>progress.push(v)),'remote response');
+ const progress=[],usage=[];
+ assert.equal(await worker(task,AbortSignal.timeout(2000),(v,u)=>u?usage.push(u):progress.push(v)),'remote response');
+ assert.deepEqual(usage,[{input_tokens:42,output_tokens:8}]);
  assert.ok(progress.includes('Codex arbeitet'));
  assert.ok(calls.every(c=>!c.body?.includes(projectToken)));
 });

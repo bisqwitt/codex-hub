@@ -28,6 +28,21 @@
 <label>Berechtigung<select id="scope"><option value="tests">Testvorschläge</option><option value="ask">Textanfragen</option></select></label>
 <button class="primary">Token erstellen</button></form>
 <div id="tokens"></div>
+<div id="usagePanel">
+  <div class="usage-heading"><h2>API-Nutzung</h2><button id="usageRefresh" type="button">Aktualisieren</button></div>
+  <div class="usage-filters">
+    <label>Zeitraum<select id="usageDays"><option value="7">Letzte 7 Tage</option><option value="30" selected>Letzte 30 Tage</option><option value="90">Letzte 90 Tage</option><option value="all">Gesamter Zeitraum</option></select></label>
+    <label>API-Zugang<select id="usageToken"><option value="">Alle Zugänge</option></select></label>
+  </div>
+  <div id="usageSummary" class="usage-summary" aria-live="polite"></div>
+  <p class="usage-note">Tokenzahlen stammen von Codex. Cache-Tokens sind bereits in den Input-Tokens enthalten. Fehlende Messungen werden nicht als 0 gewertet; die Zahlen entsprechen nicht direkt dem ChatGPT-Kontingent.</p>
+  <h2>Pro Zugang</h2>
+  <div class="usage-scroll"><table class="usage-table"><thead><tr><th>Zugang</th><th>HTTP-Anfragen</th><th>KI-Aufträge</th><th>Input</th><th>Output</th><th>Zuletzt</th></tr></thead><tbody id="usageByToken"></tbody></table></div>
+  <h2>Anfrageverlauf</h2>
+  <p class="usage-note">Textanfragen: Vorschau bis 2'000 Zeichen. Testanfragen: Dateiname, Sprache, Framework, Kontextdateinamen und Anforderungsvorschau; kein Quellcode oder Diff. Nur Anfragen mit gültigem API-Token, ab Aktivierung dieser Funktion.</p>
+  <div class="usage-scroll"><table class="usage-table"><thead><tr><th>Zeit / Zugang</th><th>Anfrage</th><th>Status</th><th>Tokens</th></tr></thead><tbody id="usageRows"></tbody></table></div>
+  <div class="usage-pagination"><button id="usagePrev" type="button">Zurück</button><span id="usagePage"></span><button id="usageNext" type="button">Weiter</button></div>
+</div>
 <h3>Testwerk verbinden</h3><p>Wähle in den lokalen Projekteinstellungen von Testwerk das Modell <code>codex-local</code> und füge dort den Token für Testvorschläge ein. Lass beide Programme geöffnet.</p>
 <h3>Eigene Automatisierung</h3><pre>POST /v1/jobs
 Authorization: Bearer DEIN_TOKEN

@@ -145,3 +145,30 @@ footer button{margin-left:auto;border-radius:50%;width:36px;height:36px;padding:
  #composer{margin-block:2px;padding:3px 5px}
  #prompt{display:block;min-height:38px;padding-block:4px}
 }
+
+#usagePanel{margin:32px 0;border-top:1px solid #353535;padding-top:22px}
+.usage-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.usage-heading h2{margin:0}
+.usage-heading button{font-size:13px;padding:7px 12px}
+.usage-filters{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}
+.usage-filters label{flex:1;min-width:160px}
+.usage-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.usage-card{padding:14px;background:#151515;border:1px solid #353535;border-radius:12px;overflow-wrap:anywhere}
+.usage-card strong{display:block;font-size:25px;letter-spacing:-.045em;margin:5px 0;font-variant-numeric:tabular-nums}
+.usage-card small{display:block;font-size:12px}
+.usage-note{font-size:13px}
+.usage-scroll{overflow-x:auto;background:#151515;border:1px solid #353535;border-radius:12px}
+.usage-table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
+.usage-table th{background:#202020;color:#aaa;font-size:12px;font-weight:600;white-space:nowrap}
+.usage-table th,.usage-table td{padding:12px 10px;vertical-align:top;border-bottom:1px solid #333}
+.usage-table tr:last-child td{border-bottom:0}
+.usage-table td small{display:block;margin-top:4px;font-size:11px;overflow-wrap:anywhere}
+.usage-table td:last-child{min-width:100px}
+.usage-table details{margin-top:6px;min-width:140px;max-width:320px}
+.usage-table summary{cursor:pointer;color:var(--mint);font-size:12px}
+.usage-table pre{font-size:12px;max-height:220px;overflow:auto;padding:10px}
+.usage-status{font-weight:600;color:var(--mint)}
+.usage-status.bad{color:#ff928a}
+.usage-pagination{display:flex;justify-content:space-between;align-items:center;margin:12px 0;color:#aaa;font-size:13px}
+.usage-pagination button{font-size:12px;padding:6px 12px}
+@media(max-width:850px){.usage-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}

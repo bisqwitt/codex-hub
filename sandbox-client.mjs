@@ -85,6 +85,7 @@ export function createSandboxWorker({sandboxId,environmentId,projectToken,fetchA
             if(!text.trim())continue;
             const message=JSON.parse(text);
             if(message.type==='progress'&&typeof message.message==='string')notify(message.message.slice(0,200));
+            if(message.type==='usage')notify(null,message.usage);
             if(message.type==='result')answer=message;
           }
         }

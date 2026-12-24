@@ -139,3 +139,11 @@ Enter sendet die Nachricht, Umschalt + Enter fügt eine Zeile ein. Beim Anmelden
 Für Railway den Worker wie unter GitHub mit `node provision-sandbox.mjs --resume <Sandbox-ID>` aktualisieren und den Hub neu deployen. Ein alter Worker ignoriert die Modellwahl.
 
 Der Browser rendert Markdown und Code lokal. Mermaid-Diagramme in Codeblöcken mit der Sprache `mermaid` laufen in einem isolierten Frame. Die Dateien unter vendor stammen aus marked 18.4.4, DOMPurify 3.5.2, Mermaid 13.0.0 und @highlightjs/cdn-assets 11.13.0.
+
+## API-Nutzung
+
+Unter **API-Zugänge → API-Nutzung** zeigt der Hub die authentifizierten HTTP-Anfragen nach Zugang und Zeitraum, getrennt nach KI-Aufträgen und Statusabfragen. Der Verlauf enthält HTTP-Status und Laufzeit, Auftragstatus und die tatsächlich von Codex CLI im JSON-Ereignis `turn.completed` gemeldeten Input-, Output- und (falls vorhanden) Cache- und Reasoning-Tokens. Cache und Reasoning sind Teil der jeweiligen Gesamtwerte und werden nicht nochmals dazuaddiert. Fehlende CLI-Messwerte, auch bei Fehlern oder Abbrüchen, erscheinen als nicht gemessen. Tokenzahlen lassen sich nicht direkt in ChatGPT-Kontingent-Prozente oder Kosten umrechnen.
+
+Die Aufzeichnung beginnt mit dieser Version. Sie liegt in der bestehenden SQLite-Datenbank auf dem Volume; auch nach dem Widerruf eines Zugangs bleiben seine protokollierten Anfragen sichtbar. Gespeichert werden bis zu 2'000 Zeichen einer Textanfrage beziehungsweise Metadaten einer Testanfrage (kein Quellcode oder Diff). Keine Bearer-Token oder HTTP-Header werden ins Nutzungsprotokoll geschrieben. Die Vorschau kann vertrauliche Informationen enthalten; API-Aufrufer sollten keine Geheimnisse mitsenden. Die Daten sind nur über die angemeldete Browser-Administration sichtbar. Es gibt derzeit keine automatische Löschung des Verlaufs.
+
+Bei Railway mit separater Sandbox muss zusätzlich zur Hub-Version der Worker in der bestehenden VM aktualisiert werden: `node provision-sandbox.mjs --resume <Sandbox-ID>` (wie oben mit einem temporären Railway Project-Token). Ohne aktualisierten Worker bleiben die Tokenzahlen unbekannt. Es wird keine neue Sandbox erstellt.

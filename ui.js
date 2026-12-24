@@ -40,6 +40,7 @@ const busy=j=>['running','queued'].includes(j.status);
 const labels={running:'Läuft',queued:'Wartet',done:'Fertig',error:'Fehler',cancelled:'Gestoppt'};
 let current='',currentThread='',activeFolder='',state,timeout,version=0,last='',poll,repoChoices=[],pushPending=false;
 let folderDialog=null,moveDialog=null,sidebarSignature='';
+let usagePage=0,usageVersion=0,usageSignature='';
 const collapsed=new Set();
 const folders=s=>s?.folders||[];
 const threads=s=>s?.threads||[];
@@ -156,6 +157,8 @@ async function refresh(){
  $('folderContext').textContent=folder?.name||'';
  renderSidebar(s);
  $('tokens').innerHTML=s.tokens.map(t=>'<div class="row"><button class="right" data-id="'+t.id+'">Widerrufen</button><b>'+esc(t.label)+'</b><br>'+ (t.scope==='tests'?'Testvorschläge':'Textanfragen')+' · '+new Date(t.created).toLocaleDateString('de-CH')+'</div>').join('');
+ if(!$('api').hidden)await refreshUsage();
+ if(v!==version)return;
  const project=s.projects.find(p=>p.id===$('projects').value);
  const feed=$('feed');
  $('composer').hidden=!project||!!job&&(job.kind!=='chat'||busy(job));
@@ -318,6 +321,56 @@ function turn(j){
    '<div class="author"><b>Codex</b> '+(j.status==='done'?'':esc(labels[j.status]+' · '+j.detail))+
    (busy(j)?' <button data-id="'+j.id+'">Stoppen</button>':'')+'</div><div class="answer"></div></section>';
 }
+
+const number=n=>n==null?'–':Number(n).toLocaleString('de-CH');
+const totalTokens=u=>u.input_tokens==null||u.output_tokens==null?null:u.input_tokens+u.output_tokens;
+const dateTime=n=>new Date(n).toLocaleString('de-CH');
+function tokenMetrics(u){
+ if(u.input_tokens==null)return u.job_id?'Nicht gemessen':'–';
+ return '<b>'+number(totalTokens(u))+'</b><small>Input '+number(u.input_tokens)+' · Output '+number(u.output_tokens)+'</small>'+
+   (u.cached_input_tokens==null?'':'<small>Cache '+number(u.cached_input_tokens)+'</small>')+
+   (u.reasoning_output_tokens==null?'':'<small>Reasoning '+number(u.reasoning_output_tokens)+'</small>');
+}
+async function refreshUsage(){
+ const v=++usageVersion;
+ const params='?days='+encodeURIComponent($('usageDays').value||'30')+'&token='+encodeURIComponent($('usageToken').value||'')+'&page='+usagePage;
+ const data=await api('/api-usage'+params);
+ if(v!==usageVersion||!data.totals||$('api').hidden)return;
+ const signature=JSON.stringify(data);
+ if(signature===usageSignature)return;
+ usageSignature=signature;
+ const t=data.totals;
+ const cards=[
+   ['HTTP-Anfragen',number(t.requests),number(t.polls)+' Statusabfragen'],
+   ['KI-Aufträge',number(t.jobs),number(t.measured)+' mit Tokenmessung'],
+   ['Gemeldete Tokens',number(totalTokens(t)),'Input '+number(t.input_tokens)+' / Output '+number(t.output_tokens)],
+   ['HTTP-Fehler',number(t.errors),'Status 400 oder höher']
+ ];
+ $('usageSummary').innerHTML=cards.map(([label,value,detail])=>'<div class="usage-card"><small>'+label+'</small><strong>'+value+'</strong><small>'+detail+'</small></div>').join('');
+ const chosen=$('usageToken').value||'';
+ $('usageToken').innerHTML='<option value="">Alle Zugänge</option>'+data.keys.map(k=>'<option value="'+k.id+'">'+esc(k.label+(k.active?'':' (widerrufen)'))+'</option>').join('');
+ $('usageToken').value=chosen;
+ $('usageByToken').innerHTML=data.byToken.map(k=>'<tr><td><b>'+esc(k.label)+'</b><small>'+esc(k.scope)+' · '+esc(k.token_id.slice(0,8))+'</small></td><td>'+number(k.requests)+'</td><td>'+number(k.jobs)+'<small>'+number(k.measured)+' gemessen</small></td><td>'+number(k.input_tokens)+'</td><td>'+number(k.output_tokens)+'</td><td>'+dateTime(k.last_seen)+'</td></tr>').join('')||'<tr><td colspan="6">Keine Anfragen im gewählten Zeitraum.</td></tr>';
+ $('usageRows').innerHTML=data.rows.map(r=>{
+   let description=r.description;
+   if(description&&r.scope==='tests'){try{description=JSON.stringify(JSON.parse(description),null,2)}catch{}}
+   const request='<b>'+esc(r.method+' '+r.endpoint)+'</b>'+
+     (description?'<details><summary>'+esc(r.endpoint==='/v1/jobs/:id'?'Statusabfrage ansehen':r.scope==='tests'?'Testanfrage ansehen':'Textanfrage ansehen')+'</summary><pre>'+esc(description)+'</pre></details>':'')+
+     (r.job_id?'<small>Auftrag '+esc(r.job_id)+'</small>':'');
+   return '<tr><td>'+dateTime(r.created)+'<small>'+esc(r.label)+' · '+esc(r.token_id.slice(0,8))+'</small></td><td>'+request+'</td><td><span class="usage-status '+(r.status>=400?'bad':'')+'">'+(r.status??(r.elapsed_ms==null?'Offen':'Verbindung beendet'))+'</span>'+
+     (r.job_status?'<small>'+esc(labels[r.job_status]||r.job_status)+'</small>':'')+
+     (r.elapsed_ms==null?'':'<small>'+number(r.elapsed_ms)+' ms</small>')+'</td><td>'+tokenMetrics(r)+'</td></tr>';
+ }).join('')||'<tr><td colspan="4">Keine Anfragen vorhanden.</td></tr>';
+ $('usagePage').textContent=t.requests?number(data.page*data.pageSize+1)+'–'+number(Math.min(t.requests,(data.page+1)*data.pageSize))+' von '+number(t.requests):'0 Anfragen';
+ $('usagePrev').disabled=data.page===0;
+ $('usageNext').disabled=(data.page+1)*data.pageSize>=t.requests;
+}
+function resetUsage(){usagePage=0;return refreshUsage()}
+$('usageDays').onchange=()=>resetUsage().catch(e=>message(e.message));
+$('usageToken').onchange=()=>resetUsage().catch(e=>message(e.message));
+bind('usageRefresh',refreshUsage);
+bind('usagePrev',()=>{usagePage=Math.max(0,usagePage-1);return refreshUsage()});
+bind('usageNext',()=>{usagePage++;return refreshUsage()});
 
 async function status(){
  try{

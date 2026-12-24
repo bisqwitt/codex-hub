@@ -11,6 +11,7 @@ import {createSsoClient} from './sso-client.mjs';
 import {createSandboxWorker} from './sandbox-client.mjs';
 import {createGitHubClient} from './github-api.mjs';
 import {repositoryName,repositoryFolder} from './github-shared.mjs';
+import {createApiUsage} from './api-usage.mjs';
 
 const random=(n=32)=>randomBytes(n).toString('hex');
 const hash=s=>createHash('sha256').update(s).digest('hex');
@@ -55,6 +56,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
     CREATE INDEX IF NOT EXISTS conversation_folder_idx ON conversation_folder_threads(folder_id);
     CREATE INDEX IF NOT EXISTS conversation_job_idx ON jobs(owner,kind,thread,created);
     UPDATE jobs SET status='error',detail='Server neu gestartet' WHERE status IN ('queued','running');`);
+  const usage=createApiUsage(db);
   const one=(sql,...args)=>db.prepare(sql).get(...args);
   const all=(sql,...args)=>db.prepare(sql).all(...args);
   const run=(sql,...args)=>db.prepare(sql).run(...args);
@@ -118,7 +120,10 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
     if(running||closing||!queue.length)return;
     const job=running=queue.shift();
     const {id,task,controller}=job;
-    const update=msg=>run('UPDATE jobs SET detail=? WHERE id=?',msg,id);
+    const update=(msg,metrics)=>{
+      if(metrics&&job.owner!=='browser')usage.recordUsage(id,metrics);
+      if(typeof msg==='string')run('UPDATE jobs SET detail=? WHERE id=?',msg,id);
+    };
     const timeout=setTimeout(()=>controller.abort(),task.kind==='chat'?1800000:180000);
     run("UPDATE jobs SET status='running',detail='Anmeldung prüfen' WHERE id=?",id);
     try{
@@ -154,7 +159,12 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
     res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'");
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Referrer-Policy','no-referrer');
-    const reply=(object,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(object))};
+    let audit=null,auditFinished=false;
+    const reply=(object,status=200)=>{
+      if(audit&&!auditFinished){usage.finish(audit,status);auditFinished=true}
+      res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(object))
+    };
+    res.once('close',()=>{if(audit&&!auditFinished){usage.finish(audit,null);auditFinished=true}});
     try{
       if(online&&req.method==='GET'&&req.url==='/healthz')return reply({ok:true});
       const host=online?publicHost:'127.0.0.1:'+server.address().port;
@@ -178,8 +188,9 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
       }
       if(url.startsWith('/v1/')||url==='/api/generate'){
         const token=req.headers.authorization?.match(/^Bearer (cx_[a-f0-9]{64})$/)?.[1];
-        const key=token&&one('SELECT id,scope FROM tokens WHERE hash=?',hash(token));
+        const key=token&&one('SELECT id,label,scope FROM tokens WHERE hash=?',hash(token));
         check(key,'API-Token fehlt oder ist ungültig.',401);
+        audit=usage.start(key,req.method,url);
         limit(key.id,120);
         if(!post&&/^\/v1\/jobs\/[a-f0-9]{24}$/.test(url)){
           const job=one('SELECT id,status,answer,detail FROM jobs WHERE id=? AND owner=?',url.split('/').at(-1),key.id);
@@ -192,8 +203,10 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         check(one('SELECT id FROM tokens WHERE id=?',key.id),'Token widerrufen.',401);
         limit('submit:'+key.id,12);
         const input=key.scope==='tests'?testInput(b):clean(b.prompt,60000);
+        usage.describe(audit,key.scope,input);
         if(url==='/api/generate')check(!running,'Hub belegt. Bitte erneut versuchen.',409);
         const job=enqueue(key.id,{kind:key.scope,input},key.scope==='tests'?input.source:input.slice(0,90));
+        usage.attach(audit,job.id);
         if(url==='/v1/jobs')return reply({id:job.id},202);
         const result=await job.result;
         check(result,'Codex-Auftrag fehlgeschlagen. Details im Hub prüfen.',502);
@@ -218,6 +231,8 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         return reply({session:s});
       }
       if(!sso)check(sessions.get(sid)>now(),'Anmeldung erforderlich.',401);
+      if(!post&&(url==='/api-usage'||url.startsWith('/api-usage?')))
+        return reply(usage.report(new URL(url,'http://localhost').searchParams));
       if(!post&&url==='/state')return reply({
         githubEnabled:!!github,gitBusy,projects:all('SELECT p.*,r.full_name AS repo,r.branch,r.last_push_sha FROM projects p LEFT JOIN repositories r ON r.project_id=p.id ORDER BY p.rowid DESC'),
         folders:all('SELECT id,name,project_id,created FROM conversation_folders ORDER BY created,id'),

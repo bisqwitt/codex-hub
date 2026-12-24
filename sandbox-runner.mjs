@@ -43,7 +43,7 @@ if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename){
       if(input.length>300000)throw Error('Codex Auftrag zu gross.');
     }
     const value=await runSandboxTask(JSON.parse(input),controller.signal,
-      message=>emit({type:'progress',message}));
+      (message,usage)=>emit(usage?{type:'usage',usage}:{type:'progress',message}));
     controller.signal.throwIfAborted();
     if(JSON.stringify(value).length>1000000)throw Error('Codex Ausgabe zu gross.');
     emit({type:'result',ok:true,value});
