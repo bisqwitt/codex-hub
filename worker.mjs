@@ -6,6 +6,9 @@ import path from 'node:path';
 import {executable} from './codex.mjs';
 import {schema,mutate,fileName,clean,requireValue} from './validation.mjs';
 
+export const API_MODEL='gpt-6.2-sol';
+export const API_REASONING_EFFORT='medium';
+
 export function testInput(body) {
   const {code,diff,context={}}=body;
   const source=fileName(body.source);
@@ -108,7 +111,10 @@ export function commandArgs(task,dir) {
   const args=['exec','--ignore-user-config','--ephemeral','--skip-git-repo-check','--json',
     '--sandbox',task.kind==='chat'&&task.write?'workspace-write':'read-only',
     '--output-last-message',path.join(dir,'reply.txt')];
-  if(task.kind==='chat'&&task.model){
+  if(task.kind==='ask'||task.kind==='tests'){
+    // API clients cannot override the model or reasoning effort.
+    args.push('--model',API_MODEL,'-c','model_reasoning_effort="'+API_REASONING_EFFORT+'"');
+  }else if(task.kind==='chat'&&task.model){
     if(!validModel(task.model))throw Error('Codex Modell ungültig.');
     args.push('--model',task.model);
   }

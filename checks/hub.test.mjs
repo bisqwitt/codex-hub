@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createHub} from '../server.mjs';
-import {execute,commandArgs,availableModels,listModels,runCli} from '../worker.mjs';
+import {execute,commandArgs,availableModels,listModels,runCli,API_MODEL} from '../worker.mjs';
 import vm from 'node:vm';
 
 test('hub page signs in and issues a one-time token using the tab session',async()=>{
@@ -91,8 +91,8 @@ test('browser authentication, workspace and isolated API permissions',async t=>{
  assert.ok(!JSON.stringify(state).includes(token));
  await r('/api/generate',{},403,token);
  await r('/v1/jobs',{},401);
- const job=await r('/v1/jobs',{prompt:'wait',project,write:true},202,token);
- assert.deepEqual(calls.at(-1),{kind:'ask',input:'wait'});
+ const job=await r('/v1/jobs',{prompt:'wait',project,write:true,model:'other-model',reasoningEffort:'high'},202,token);
+ assert.deepEqual(calls.at(-1),{kind:'ask',input:'wait',model:API_MODEL});
  await r('/v1/jobs/'+job.id,undefined,404,other.token);
  await r('/revoke',{id:state.tokens.find(k=>k.label==='first').id});
  await r('/v1/jobs/'+job.id,undefined,401,token);
@@ -126,7 +126,7 @@ test('CLI receives isolated API options and a validated structured response',asy
  assert.deepEqual(await execute(task,new AbortController().signal,()=>{},runner),proposal);
 });
 
-test('chat model selection respects CLI visibility and leaves automation defaults intact',t=>{
+test('chat model selection respects CLI visibility and pins all API jobs to Sol medium',t=>{
  const home=fs.mkdtempSync(path.join(os.tmpdir(),'hub-models-'));
  t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
  assert.deepEqual(availableModels(home),[]);
@@ -138,7 +138,13 @@ test('chat model selection respects CLI visibility and leaves automation default
  assert.deepEqual(commandArgs({kind:'chat',model:'test-model'},home).slice(-3),['--model','test-model','-']);
  assert.throws(()=>commandArgs({kind:'chat',model:'--help'},home));
  assert.ok(!commandArgs({kind:'chat'},home).includes('--model'));
- assert.ok(!commandArgs({kind:'ask',model:'test-model'},home).includes('--model'));
+ for(const kind of ['ask','tests']){
+   const args=commandArgs({kind,model:'test-model',reasoningEffort:'high'},home);
+   assert.equal(args[args.indexOf('--model')+1],'gpt-6.2-sol');
+   assert.equal(args[args.indexOf('-c')+1],'model_reasoning_effort="medium"');
+   assert.ok(!args.includes('test-model'));
+ }
+ assert.ok(!commandArgs({kind:'chat',model:'test-model'},home).some(arg=>arg.startsWith('model_reasoning_effort=')));
 });
 
 test('Codex model list handles pagination and excludes hidden and invalid IDs',async()=>{

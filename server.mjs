@@ -4,7 +4,7 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {execFile,execFileSync} from 'node:child_process';
-import {execute,testInput,validModel} from './worker.mjs';
+import {execute,testInput,validModel,API_MODEL} from './worker.mjs';
 import {requireValue as check,clean} from './validation.mjs';
 import {validPassword} from './password.mjs';
 import {createSsoClient} from './sso-client.mjs';
@@ -205,7 +205,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         const input=key.scope==='tests'?testInput(b):clean(b.prompt,60000);
         usage.describe(audit,key.scope,input);
         if(url==='/api/generate')check(!running,'Hub belegt. Bitte erneut versuchen.',409);
-        const job=enqueue(key.id,{kind:key.scope,input},key.scope==='tests'?input.source:input.slice(0,90));
+        const job=enqueue(key.id,{kind:key.scope,input,model:API_MODEL},key.scope==='tests'?input.source:input.slice(0,90));
         usage.attach(audit,job.id);
         if(url==='/v1/jobs')return reply({id:job.id},202);
         const result=await job.result;
