@@ -53,6 +53,57 @@ export function availableModels(home=process.env.CODEX_HOME||path.join(os.homedi
   }catch{return []}
 }
 
+export function listModels(options,signal,command=executable()){
+  return new Promise(resolve=>{
+    const [bin,...prefix]=command;
+    const child=spawn(bin,[...prefix,'app-server'],{...options,windowsHide:true,stdio:['pipe','pipe','ignore']});
+    const lines=createInterface({input:child.stdout});
+    const timer=setTimeout(finish,8000);
+    let done=false,id=1;
+    const models=new Map();
+    function finish(result=[]){
+      if(done)return;
+      done=true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort',abort);
+      lines.close();
+      child.kill();
+      resolve(result);
+    }
+    const abort=()=>finish();
+    child.once('error',abort);
+    child.once('close',abort);
+    child.stdin.on('error',abort);
+    child.stdout.on('error',abort);
+    lines.on('error',abort);
+    if(signal.aborted)return finish();
+    signal.addEventListener('abort',abort,{once:true});
+    const send=message=>child.stdin.write(JSON.stringify(message)+'\n');
+    lines.on('line',line=>{
+      if(done)return;
+      let response;
+      try{response=JSON.parse(line)}catch{return}
+      if(response?.id!==id)return;
+      const {result}=response;
+      if(!result)return finish();
+      let cursor=null;
+      if(id===1)send({method:'initialized',params:{}});
+      else{
+        if(!Array.isArray(result.data))return finish();
+        for(const entry of result.data){
+          const key=entry?.model??entry?.id;
+          if(validModel(key)&&!entry.hidden)
+            models.set(key,{id:key,label:typeof entry.displayName==='string'&&entry.displayName||key});
+        }
+        cursor=result.nextCursor;
+        if(!cursor||id>=11)return finish([...models.values()]);
+      }
+      send({id:++id,method:'model/list',params:{cursor,limit:100,includeHidden:false}});
+    });
+    send({id,method:'initialize',params:{clientInfo:{name:'codex_hub',title:'Codex Hub',version:'1.0.0'}}});
+  });
+}
+
 export function commandArgs(task,dir) {
   const args=['exec','--ignore-user-config','--ephemeral','--skip-git-repo-check','--json',
     '--sandbox',task.kind==='chat'&&task.write?'workspace-write':'read-only',
@@ -121,7 +172,12 @@ export async function execute(task,signal,notify,runner=runCli){
     const opts={env:environment(),cwd:dir};
     const ok=await runner(['login','status'],opts,'',signal,notify);
     if(!ok)throw Error('Bitte in der Codex CLI mit ChatGPT anmelden.');
-    if(task.kind==='status')return task.includeModels?{status:'ChatGPT verbunden',models:availableModels()}:'ChatGPT verbunden';
+    if(task.kind==='status'){
+      const status='ChatGPT verbunden';
+      if(!task.includeModels)return status;
+      const models=await listModels(opts,signal);
+      return {status,models:models.length?models:availableModels()};
+    }
     signal.throwIfAborted();
     const {prompt,schema}=prepare(task);
     if(schema)writeFileSync(path.join(dir,'schema.json'),JSON.stringify(schema));

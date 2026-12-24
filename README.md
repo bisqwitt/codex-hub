@@ -134,7 +134,7 @@ Die lokale SQLite-Datei `.data/hub.sqlite` enthält Projektpfade, Gesprächsinha
 
 ## Chat und Modelle
 
-Enter sendet die Nachricht, Umschalt + Enter fügt eine Zeile ein. Das Modellmenü nutzt die sichtbaren Einträge aus dem lokalen Codex-Modellcache des Workers. Bei leerem Cache das Standardmodell nutzen und nach dem ersten Auftrag die Anmeldung erneut prüfen oder eine eigene Modell-ID eintragen. Die Auswahl bleibt im Browser gespeichert. API-Aufträge verwenden weiter ihr bisheriges Standardmodell.
+Enter sendet die Nachricht, Umschalt + Enter fügt eine Zeile ein. Beim Anmelden und beim Klick auf den Verbindungsstatus lädt der Worker die sichtbaren Modelle über Codex (model/list). Falls die Abfrage keine Modelle liefert, nutzt er den lokalen Modellcache. Bleibt die Liste leer, stehen Standardmodell und eigene Modell-ID zur Verfügung. Die Auswahl bleibt im Browser gespeichert. API-Aufträge verwenden weiter ihr bisheriges Standardmodell.
 
 Für Railway den Worker wie unter GitHub mit `node provision-sandbox.mjs --resume <Sandbox-ID>` aktualisieren und den Hub neu deployen. Ein alter Worker ignoriert die Modellwahl.
 

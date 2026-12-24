@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createHub} from '../server.mjs';
-import {execute,commandArgs,availableModels} from '../worker.mjs';
+import {execute,commandArgs,availableModels,listModels} from '../worker.mjs';
 import vm from 'node:vm';
 
 test('hub page signs in and issues a one-time token using the tab session',async()=>{
@@ -139,4 +139,21 @@ test('chat model selection respects CLI visibility and leaves automation default
  assert.throws(()=>commandArgs({kind:'chat',model:'--help'},home));
  assert.ok(!commandArgs({kind:'chat'},home).includes('--model'));
  assert.ok(!commandArgs({kind:'ask',model:'test-model'},home).includes('--model'));
+});
+
+test('Codex model list handles pagination and excludes hidden and invalid IDs',async()=>{
+ const cli=`
+ require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+   const {id,method,params}=JSON.parse(line);
+   if(method==='initialized')return;
+   const result=method==='initialize'?{}:params.cursor==='next'
+     ?{data:[{id:'second'}]}
+     :{data:[{model:'first',displayName:'First'},{model:'private',hidden:true},{model:'bad id'}],nextCursor:'next'};
+   console.log(JSON.stringify({id,result}));
+ });`;
+ const signal=AbortSignal.timeout(3000);
+ assert.deepEqual(await listModels({},signal,[process.execPath,'-e',cli]),[
+   {id:'first',label:'First'},{id:'second',label:'second'}
+ ]);
+ assert.deepEqual(await listModels({},signal,[process.execPath,'-e','process.exit(1)']),[]);
 });
