@@ -43,13 +43,7 @@
   <div class="usage-scroll"><table class="usage-table"><thead><tr><th>Zeit / Zugang</th><th>Anfrage</th><th>Status</th><th>Tokens</th></tr></thead><tbody id="usageRows"></tbody></table></div>
   <div class="usage-pagination"><button id="usagePrev" type="button">Zurück</button><span id="usagePage"></span><button id="usageNext" type="button">Weiter</button></div>
 </div>
-<h3>Testwerk verbinden</h3><p>Wähle in den lokalen Projekteinstellungen von Testwerk das Modell <code>codex-local</code> und füge dort den Token für Testvorschläge ein. Lass beide Programme geöffnet.</p>
-<h3>Eigene Automatisierung</h3><pre>POST /v1/jobs
-Authorization: Bearer DEIN_TOKEN
-Content-Type: application/json
-
-{"prompt":"Erkläre diese Funktion …"}</pre>
-<p>Für dieses Beispiel brauchst du einen Token für Textanfragen. Rufe das Ergebnis mit demselben Token über <code>GET /v1/jobs/{id}</code> ab.</p></section>
+</section>
 </main></div>
 <dialog id="drawer" aria-labelledby="drawerTitle"><div class="drawer-head"><strong id="drawerTitle"></strong><button id="dismiss" aria-label="Schließen">×</button></div></dialog>
 <dialog id="modal"><button class="right" id="close">Schliessen</button><h2 id="heading"></h2>

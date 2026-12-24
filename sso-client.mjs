@@ -30,10 +30,10 @@ export function createSsoClient({hubHost,check,secret,fetchAuth=fetch,clock=Date
     check(response.ok,'Zentrale Anmeldung momentan nicht erreichbar.',503);
     return data;
   }
-  async function authenticated(req){
+  async function authenticated(req,route=null){
     const grant=getCookie(req,hubCookie);
     if(!grant)return false;
-    const data=await call('/sso/session',{grant});
+    const data=await call('/sso/session',{grant,...(route?{visit:{route,agent:String(req.headers['user-agent']||'').slice(0,512),country:req.headers['cf-ipcountry'],region:req.headers['cf-region'],city:req.headers['cf-ipcity']}}:{})});
     return data.authenticated===true;
   }
   function start(res){
@@ -54,7 +54,7 @@ export function createSsoClient({hubHost,check,secret,fetchAuth=fetch,clock=Date
       redirect(res,hubOrigin+'/');
       return true;
     }
-    if(req.method==='GET'&&url==='/'&&!(await authenticated(req))){start(res);return true}
+    if(req.method==='GET'&&url==='/'&&!(await authenticated(req,'/'))){start(res);return true}
     return false;
   }
   async function logout(req,res){
