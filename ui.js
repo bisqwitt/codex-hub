@@ -217,8 +217,12 @@ async function refresh(){
 function setModels(models=[]){
  const select=$('model');
  if(!select.add)return;
- const previous=select.value||localStorage.getItem('hub.model')||'';
+ let previous=select.value||localStorage.getItem('hub.model')||'';
  if(!select.onchange)$('modelId').value=localStorage.getItem('hub.modelId')||'';
+ if(previous==='custom'){
+   const id=$('modelId').value.trim();
+   if(!id||models.some(model=>model.id===id))previous=id;
+ }
  select.length=1;
  for(const {id,label} of models)select.add(new Option(label,id));
  select.add(new Option('Eigene Modell-ID …','custom'));
@@ -320,6 +324,7 @@ async function status(){
    const result=await api('/status',{});
    $('status').textContent='● '+result.status;
    setModels(result.models);
+   if(!result.models?.length)$('status').textContent='Modellliste fehlt · Erneut laden';
  }
  catch{$('status').textContent='○ CLI prüfen';message('Codex CLI prüfen und mit ChatGPT anmelden.')}
 }

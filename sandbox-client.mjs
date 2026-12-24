@@ -1,8 +1,23 @@
+import {readFileSync} from 'node:fs';
+import {gzipSync} from 'node:zlib';
 import {randomBytes} from 'node:crypto';
 import {gitTaskKinds} from './github-shared.mjs';
 
 const tokenUrl='https://backboard.railway.com/api/v1/shell-sessions';
-const runner='runuser -u codex-worker -- env HOME=/home/codex-worker CODEX_HOME=/home/codex-worker/.codex PATH=/opt/codex-worker/bin:/usr/bin:/bin CODEX_BIN=/opt/codex-worker/node_modules/.bin/codex /opt/codex-worker/bin/node /opt/codex-worker/hub/sandbox-runner.mjs';
+// The persistent VM may still have a worker from an earlier Hub release.
+// Load only the packaged worker for this process. Task data stays on stdin.
+const workerSource=gzipSync(readFileSync(new URL('./worker.mjs',import.meta.url))).toString('base64');
+const preload=Buffer.from(`
+  import {registerHooks} from 'node:module';
+  import {gunzipSync} from 'node:zlib';
+  import {pathToFileURL} from 'node:url';
+  const worker=new URL('./worker.mjs',pathToFileURL(process.argv[1]));
+  registerHooks({load(url,context,next){
+    if(url!==worker.href)return next(url,context);
+    return {format:'module',source:gunzipSync(Buffer.from('${workerSource}','base64')),shortCircuit:true};
+  }});
+`).toString('base64');
+const runner='runuser -u codex-worker -- env HOME=/home/codex-worker CODEX_HOME=/home/codex-worker/.codex PATH=/opt/codex-worker/bin:/usr/bin:/bin CODEX_BIN=/opt/codex-worker/node_modules/.bin/codex /opt/codex-worker/bin/node --import="data:text/javascript;base64,'+preload+'" /opt/codex-worker/hub/sandbox-runner.mjs';
 const gitRunner='runuser -u codex-git -- env HOME=/home/codex-git PATH=/opt/codex-worker/bin:/usr/bin:/bin /opt/codex-worker/bin/node /opt/codex-worker/hub/github-git.mjs';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const timeout=(signal,ms)=>signal?AbortSignal.any([signal,AbortSignal.timeout(ms)]):AbortSignal.timeout(ms);

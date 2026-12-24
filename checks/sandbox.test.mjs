@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -110,4 +111,23 @@ test('hosted remote workspace forwards project validation, diff and chat without
  assert.equal((await call('/diff',{project:project.id})).diff,'modified test.txt');
  assert.equal((await call('/chat',{project:project.id,prompt:'test'})).status,202);
  assert.ok(calls.some(t=>t.kind==='chat'&&t.directory==='/data/projects/new-repo'));
+});
+
+test('remote command loads the Hub worker even when the VM worker is outdated',async t=>{
+ const {fetchApi,calls}=mockApi();
+ await createSandboxWorker({sandboxId,environmentId,projectToken,fetchApi})(task,AbortSignal.timeout(2000));
+ const {command}=JSON.parse(calls.find(c=>c.url.endsWith('/http/exec')).body);
+ const [,preload]=command.match(/--import="([^"]+)"/);
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hub-vm-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ for(const file of ['validation.mjs','codex.mjs'])
+   fs.copyFileSync(new URL('../'+file,import.meta.url),path.join(dir,file));
+ fs.writeFileSync(path.join(dir,'worker.mjs'),'throw Error("old worker")');
+ const entry=path.join(dir,'sandbox-runner.mjs');
+ fs.writeFileSync(entry,`
+   import {commandArgs,availableModels} from './worker.mjs';
+   console.log(JSON.stringify(commandArgs({kind:'chat',model:'test-model'},process.cwd()).slice(-3)));
+ `);
+ const output=execFileSync(process.execPath,['--import',preload,entry],{encoding:'utf8'});
+ assert.deepEqual(JSON.parse(output),['--model','test-model','-']);
 });
