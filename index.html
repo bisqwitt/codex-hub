@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Codex Hub</title><link rel="stylesheet" href="/github-dark.min.css"><link rel="stylesheet" href="/ui.css">
 <body>
 <form id="login" class="card" hidden>
@@ -8,7 +8,7 @@
 <label>Zugangscode<input type="password" autocomplete="off" required id="code"></label>
 <button class="primary">Anmelden →</button></form>
 <div id="app" hidden>
-<aside><b class="brand">Codex <em>Hub</em></b>
+<aside id="sidebar"><b class="brand">Codex <em>Hub</em></b>
 <a href="https://bisqwitt.dev/" id="lobbyLink" hidden>← Bisqwitt Lobby</a>
 <button id="fresh">＋ &nbsp; Neues Gespräch</button>
 <button id="keys">⚿ &nbsp; API-Zugänge</button>
@@ -16,7 +16,7 @@
 <nav id="recent" aria-label="Projekte und Gespräche"></nav>
 <button id="status">Anmeldung prüfen</button><button id="logout">Abmelden</button></aside>
 <main>
-<header><span id="folderContext" hidden></span><select aria-label="Arbeitsprojekt" id="projects"></select><button id="add">＋ Projekt</button><button id="githubImport" hidden>GitHub importieren</button><span id="repoBranch" hidden></span><button id="githubPull" hidden>Pull</button><button id="diff">Git-Diff</button><button id="githubPushReview" class="primary" hidden>Commit &amp; Push</button><button id="githubDeployment" hidden>Deployment</button></header>
+<header><button class="mobile" id="openNav" aria-label="Gespräche und Navigation" aria-haspopup="dialog">☰</button><span id="folderContext" hidden></span><select aria-label="Arbeitsprojekt" id="projects"></select><button class="mobile" id="openTools" aria-label="Projektaktionen" aria-haspopup="dialog">•••</button><div id="tools"><button id="add">＋ Projekt</button><button id="githubImport" hidden>GitHub importieren</button><span id="repoBranch" hidden></span><button id="githubPull" hidden>Pull</button><button id="diff">Git-Diff</button><button id="githubPushReview" class="primary" hidden>Commit &amp; Push</button><button id="githubDeployment" hidden>Deployment</button></div></header>
 <section id="chat">
 <article id="feed"></article>
 <form id="composer"><textarea id="prompt" required maxlength="30000" placeholder="Was soll Codex erledigen?" aria-label="Auftrag"></textarea>
@@ -36,6 +36,7 @@ Content-Type: application/json
 {"prompt":"Erkläre diese Funktion …"}</pre>
 <p>Für dieses Beispiel brauchst du einen Token für Textanfragen. Rufe das Ergebnis mit demselben Token über <code>GET /v1/jobs/{id}</code> ab.</p></section>
 </main></div>
+<dialog id="drawer" aria-labelledby="drawerTitle"><div class="drawer-head"><strong id="drawerTitle"></strong><button id="dismiss" aria-label="Schließen">×</button></div></dialog>
 <dialog id="modal"><button class="right" id="close">Schliessen</button><h2 id="heading"></h2>
 <form id="projectForm"><label>Projektname<input id="name" required maxlength="70"></label>
 <label>Lokaler Ordner<input id="folder" required placeholder="C:\workplace\mein-projekt"></label>

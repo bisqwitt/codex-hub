@@ -8,6 +8,34 @@ if(globalThis.location?.protocol==='https:'){
  $('api').querySelector('h3').nextElementSibling.textContent='Für die gehostete Verbindung muss Testwerk diese Serveradresse unterstützen. Bewahre den Token im Backend auf.';
 }
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const compact=globalThis.matchMedia?.('(max-width: 900px)');
+if(compact){
+ const drawer=$('drawer');
+ const sidebar=$('sidebar'),tools=$('tools');
+ function layout(){
+   drawer.close();
+   if(compact.matches)drawer.append(sidebar,tools);
+   else{
+     sidebar.hidden=tools.hidden=false;
+     $('app').prepend(sidebar);
+     $('openTools').after(tools);
+   }
+ }
+ function openDrawer(nav){
+   sidebar.hidden=!nav;
+   tools.hidden=nav;
+   $('drawerTitle').textContent=nav?'Codex Hub':'Projektaktionen';
+   drawer.showModal();
+ }
+ $('openNav').onclick=()=>openDrawer(true);
+ $('openTools').onclick=()=>openDrawer(false);
+ drawer.addEventListener('click',event=>{
+   const button=event.target.closest('button');
+   if(event.target===drawer||button&&!button.dataset.toggle&&button.id!=='status')drawer.close();
+ },true);
+ compact.addEventListener('change',layout);
+ layout();
+}
 const busy=j=>['running','queued'].includes(j.status);
 const labels={running:'Läuft',queued:'Wartet',done:'Fertig',error:'Fehler',cancelled:'Gestoppt'};
 let current='',currentThread='',activeFolder='',state,timeout,version=0,last='',poll,repoChoices=[],reviewContext=null;
