@@ -64,7 +64,9 @@ test('real Git import, review, stale review rejection, secret guard, push and pu
  // Git for Windows uses an MSYS shell for local transport, unavailable in restricted desktop sandboxes.
  // The production Linux container runs this full branch.
  if(process.platform==='win32'){t.diagnostic('Windows: local Git transport push/pull exercised by the Linux test run.');return}
- const pushed=run('github-push',{fingerprint:review.fingerprint,message:'Update',author});
+ const pushed=run('github-push',{fingerprint:review.fingerprint,author});
+ assert.equal(pushed.message,'2 Dateien aktualisieren');
+ assert.equal(git(remote,'log','-1','--format=%s','main'),pushed.message);
  assert.equal(git(remote,'rev-parse','main'),pushed.head);
  assert.equal(git(remote,'show','main:README.md'),'After');
  assert.equal(git(remote,'show','main:new.txt'),'Changed after review');
@@ -126,7 +128,7 @@ test('Hub GitHub endpoints require a browser login and confirmation, never expos
  assert.equal((await call('/github/push',{project,fingerprint,message:'Update'})).status,400);
  assert.equal((await call('/github/push',{project,fingerprint,message:'Update',confirm:true},'https://invalid.test')).status,403);
  assert.ok(!calls.some(t=>t.kind==='github-push'));
- const pushed=await call('/github/push',{project,fingerprint,message:'Update',confirm:true});
+ const pushed=await call('/github/push',{project,fingerprint,confirm:true});
  assert.equal(pushed.head,sha,JSON.stringify(pushed));
  assert.equal(calls.find(t=>t.kind==='github-push').githubToken,token);
  assert.equal((await call('/github/deployment',{project})).reported[0].state,'success');

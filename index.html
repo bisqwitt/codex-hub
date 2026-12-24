@@ -16,7 +16,7 @@
 <nav id="recent" aria-label="Projekte und Gespräche"></nav>
 <button id="status">Anmeldung prüfen</button><button id="logout">Abmelden</button></aside>
 <main>
-<header><button class="mobile" id="openNav" aria-label="Gespräche und Navigation" aria-haspopup="dialog">☰</button><span id="folderContext" hidden></span><select aria-label="Arbeitsprojekt" id="projects"></select><button class="mobile" id="openTools" aria-label="Projektaktionen" aria-haspopup="dialog">•••</button><div id="tools"><button id="add">＋ Projekt</button><button id="githubImport" hidden>GitHub importieren</button><span id="repoBranch" hidden></span><button id="githubPull" hidden>Pull</button><button id="diff">Git-Diff</button><button id="githubPushReview" class="primary" hidden>Commit &amp; Push</button><button id="githubDeployment" hidden>Deployment</button></div></header>
+<header><button class="mobile" id="openNav" aria-label="Gespräche und Navigation" aria-haspopup="dialog">☰</button><span id="folderContext" hidden></span><select aria-label="Arbeitsprojekt" id="projects"></select><button class="mobile" id="openTools" aria-label="Projektaktionen" aria-haspopup="dialog">•••</button><div id="tools"><button id="add">＋ Projekt</button><button id="githubImport" hidden>GitHub importieren</button><span id="repoBranch" hidden></span><button id="githubPull" hidden>Pull</button><button id="diff">Git-Diff</button><button id="githubPush" class="primary" hidden>Commit &amp; Push</button><button id="githubDeployment" hidden>Deployment</button></div></header>
 <section id="chat">
 <article id="feed"></article>
 <form id="composer"><textarea id="prompt" required maxlength="30000" placeholder="Was soll Codex erledigen?" aria-label="Auftrag"></textarea>
@@ -57,11 +57,6 @@ Content-Type: application/json
 <label>Repository suchen<input id="repoSearch" type="search" placeholder="owner/repository"></label>
 <label>Repository<select id="repoList" required></select></label>
 <p id="repoCount"></p><button id="importSubmit" class="primary">Importieren</button>
-</form>
-<form id="commitForm" hidden>
-<p id="gitMeta"></p>
-<label id="commitMessageLabel">Commit-Nachricht<input id="commitMessage" maxlength="200" placeholder="z. B. Startseite überarbeiten"></label>
-<button id="pushSubmit" class="primary">Commit &amp; Push</button>
 </form>
 <p id="warning" role="alert"></p></dialog>
 <div id="notice" role="alert" hidden></div><script src="/marked.umd.js"></script><script src="/purify.min.js"></script><script src="/highlight.min.js"></script><script type="module" src="/ui.js"></script></body></html>

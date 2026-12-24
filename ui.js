@@ -38,7 +38,7 @@ if(compact){
 }
 const busy=j=>['running','queued'].includes(j.status);
 const labels={running:'Läuft',queued:'Wartet',done:'Fertig',error:'Fehler',cancelled:'Gestoppt'};
-let current='',currentThread='',activeFolder='',state,timeout,version=0,last='',poll,repoChoices=[],reviewContext=null;
+let current='',currentThread='',activeFolder='',state,timeout,version=0,last='',poll,repoChoices=[],pushPending=false;
 let folderDialog=null,moveDialog=null,sidebarSignature='';
 const collapsed=new Set();
 const folders=s=>s?.folders||[];
@@ -73,8 +73,8 @@ function bind(id,fn){
 }
 function show(title,text){
  $('heading').textContent=title;$('warning').textContent='';
- reviewContext=folderDialog=moveDialog=null;
- $('githubForm').hidden=$('commitForm').hidden=$('folderForm').hidden=$('moveForm').hidden=true;
+ folderDialog=moveDialog=null;
+ $('githubForm').hidden=$('folderForm').hidden=$('moveForm').hidden=true;
  $('projectForm').hidden=text!==undefined;
  $('copy').hidden=$('output').hidden=text===undefined;
  $('output').textContent=text||'';$('modal').showModal();
@@ -167,8 +167,8 @@ async function refresh(){
  $('githubImport').disabled=!!gitLocked;
  $('repoBranch').hidden=!linked;
  $('repoBranch').textContent=linked?project.branch:'';
- for(const id of ['githubPull','githubPushReview','githubDeployment']){
-   $(id).hidden=!linked;$(id).disabled=!!gitLocked;
+ for(const id of ['githubPull','githubPush','githubDeployment']){
+   $(id).hidden=!linked;$(id).disabled=!!gitLocked||(id==='githubPush'&&pushPending);
  }
  $('diff').disabled=!project||!!(linked&&gitLocked);
  $('composer').querySelector?.('button')&&($('composer').querySelector('button').disabled=!!s.gitBusy);
@@ -393,7 +393,7 @@ bind('recent',e=>{
 });
 bind('add',()=>show('Projekt hinzufügen'));
 bind('close',()=>$('modal').close());
-$('modal').onclose=()=>{reviewContext=folderDialog=moveDialog=null;$('output').textContent=''};
+$('modal').onclose=()=>{folderDialog=moveDialog=null;$('output').textContent=''};
 bind('copy',async()=>{await navigator.clipboard.writeText($('output').textContent);$('warning').textContent='Kopiert'});
 bind('projectForm',async()=>{
  const {id}=await api('/project',{name:$('name').value,folder:$('folder').value});
@@ -435,21 +435,14 @@ async function gitReview(){
  const p=selectedProject(),result=await api('/github/review',{project:p.id});
  const content=(result.status+'\n'+result.diff).trim();
  show('Git-Diff · '+p.repo,content||'Keine Änderungen.');
- reviewContext={project:p.id,branch:p.branch,repo:p.repo,...result};
- const blockers=result.blockedFiles?.length?' Mögliche Geheimdateien: '+result.blockedFiles.join(', '):'';
- $('gitMeta').textContent='Branch: '+p.branch+' · '+result.ahead+' lokale / '+result.behind+' fehlende Commits.'+blockers+' Ein Push kann ein automatisches Deployment auslösen.';
- $('commitForm').hidden=!(result.dirty||result.ahead);
- $('commitMessageLabel').hidden=!result.dirty;
- $('commitMessage').required=!!result.dirty;
- $('commitMessage').value='';
- $('pushSubmit').textContent=(result.dirty?'Commit & Push':'Push')+' → '+p.branch;
- $('pushSubmit').disabled=!!(blockers||result.behind);
+ const blockers=result.blockedFiles?.length?'\nMögliche Geheimdateien: '+result.blockedFiles.join(', '):'';
+ const summary=result.ahead+' lokale / '+result.behind+' fehlende Commits.'+blockers;
+ $('output').textContent=summary+'\n\n'+(content||'Keine Änderungen.');
 }
 bind('diff',async()=>{
  if(selectedProject()?.repo&&state.githubEnabled)return gitReview();
  show('Git-Diff',(await api('/diff',{project:$('projects').value})).diff.trim()||'Keine Änderungen.');
 });
-bind('githubPushReview',gitReview);
 bind('githubPull',async()=>{
  const p=selectedProject();
  if(!p)return;
@@ -460,17 +453,24 @@ bind('githubPull',async()=>{
  }catch(e){$('output').textContent='Pull nicht abgeschlossen.';throw e}
  await refresh();
 });
-bind('commitForm',async()=>{
- const review=reviewContext;
- if(!review||$('pushSubmit').disabled)return;
- if(!confirm('Änderungen auf '+review.repo+' ('+review.branch+') pushen? Dies kann ein Deployment auslösen.'))return;
- $('pushSubmit').disabled=true;
- $('warning').textContent='Commit und Push laufen …';
+bind('githubPush',async()=>{
+ const p=selectedProject(),button=$('githubPush');
+ if(!p||pushPending)return;
+ pushPending=button.disabled=true;
+ button.textContent='Commit & Push läuft …';
  try{
-   const result=await api('/github/push',{project:review.project,fingerprint:review.fingerprint,message:$('commitMessage').value,confirm:true});
-   show('Push erfolgreich',result.repo+' · '+result.branch+'\nCommit: '+result.head+'\n\nDas Deployment erfolgt durch die verbundene Hosting-Plattform. Unter „Deployment“ kannst du die von GitHub gemeldeten Checks prüfen.');
+   const review=await api('/github/review',{project:p.id});
+   if(review.blockedFiles?.length)throw Error('Mögliche Geheimdateien erkannt. Details findest du unter „Git-Diff“.');
+   if(review.behind)throw Error('Der Remote-Branch ist voraus. Bitte zuerst Pull ausführen.');
+   if(!review.dirty&&!review.ahead){message('Keine Änderungen zum Pushen.');return}
+   const result=await api('/github/push',{project:p.id,fingerprint:review.fingerprint,confirm:true});
+   message(result.message?'Gepusht: '+result.message:'Commits nach '+result.branch+' gepusht.');
    await refresh();
- }finally{if(reviewContext)$('pushSubmit').disabled=false}
+ }finally{
+   pushPending=false;
+   button.textContent='Commit & Push';
+   button.disabled=!!(state?.gitBusy||state?.jobs.some(busy));
+ }
 });
 bind('githubDeployment',async()=>{
  const p=selectedProject();

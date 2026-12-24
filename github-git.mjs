@@ -138,8 +138,12 @@ export function createGitManager({
     if(current.blockedFiles.length)throw Error('GitHub Moegliche Geheimdateien erkannt. Bitte aus dem Commit entfernen.');
     if(current.behind>0)throw Error('GitHub Remote-Branch ist voraus. Bitte zuerst synchronisieren.');
     if(!current.dirty&&current.ahead===0)throw Error('GitHub Keine Aenderungen zum Pushen.');
+    let message;
     if(current.dirty){
-      const message=typeof task.message==='string'?task.message.trim():'';
+      const fileCount=current.status.trimEnd().split('\n').length;
+      message=task.message===undefined
+        ?(fileCount===1?'1 Datei aktualisieren':fileCount+' Dateien aktualisieren')
+        :typeof task.message==='string'?task.message.trim():'';
       const author=task.author;
       if(!message||message.length>200||/[\x00-\x1f]/.test(message)||
          typeof author?.name!=='string'||!(/^[A-Za-z0-9-]{1,100}$/.test(author.name))||
@@ -150,7 +154,7 @@ export function createGitManager({
     }
     command(loc,['push','--no-verify','origin','HEAD:refs/heads/'+branch],{token});
     const after=review(loc,branch);
-    return {head:after.head,branch,repo:loc.name};
+    return {head:after.head,branch,repo:loc.name,...(message&&{message})};
   };
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename){

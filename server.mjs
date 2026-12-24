@@ -336,7 +336,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         if(url==='/github/push'){
           check(typeof b.fingerprint==='string'&&/^[a-f0-9]{64}$/.test(b.fingerprint),'Bitte zuerst Aenderungen pruefen.');
           check(b.confirm===true,'Push muss bestaetigt werden.',400);
-          const message=clean(b.message??'',200,true);
+          const message=b.message===undefined?undefined:clean(b.message,200,true);
           return reply(await withGit(async()=>{
             const author=await github.author();
             const result=await gitTask(p,'github-push',{githubToken,fingerprint:b.fingerprint,message,author});
