@@ -13,9 +13,10 @@ test('hub page signs in and issues a one-time token using the tab session',async
  const elements=new Map([...html.matchAll(/<(\w+) [^>]*?id="(\w+)"[^>]*>/g)].map(([tag,type,id])=>
    [id,{tagName:type.toUpperCase(),hidden:tag.includes('hidden'),showModal(){this.open=true}}]));
  const get=id=>elements.get(id);
+ get('folder').parentElement={firstChild:{}};
  const store=new Map();
  const calls=[];
- const context={document:{getElementById:get},setTimeout(){},clearTimeout(){},
+ const context={location:{protocol:'https:'},document:{getElementById:get},setTimeout(){},clearTimeout(){},
    sessionStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
    fetch:async(path,options)=>{
      calls.push([path,options.headers['X-Hub-Session']]);
