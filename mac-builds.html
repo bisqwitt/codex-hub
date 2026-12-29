@@ -5,6 +5,6 @@
 <p id="workerStatus" role="status">Verbindung wird geprueft...</p>
 <p id="distributionStatus"></p><section class="card"><h2>Mac verbinden</h2><p>Erstelle einen separaten Worker-Token. Ein neuer Token ersetzt den bisherigen.</p><button id="pair">Worker-Token erstellen</button><pre id="token" hidden></pre><p>Den Token nur in der privaten Token-Datei auf dem Mac speichern.</p><a href="/mac-worker.mjs" download>Mac Worker herunterladen</a></section>
 <section class="card"><h2>Build starten</h2><form id="start"><label>Projekt<select id="project" required></select></label><button class="primary" id="build" disabled>Build starten</button></form><p>Auf dem Mac konfigurierte Schritte werden ausgefuehrt.</p></section>
-<section><h2>Build-Verlauf</h2><div id="jobs"></div></section>
+<section class="card"><h2>Automatische iOS-Builds</h2><p id="gitStatus"></p><form id="linkForm"><label>Bisqwitt Git Projekt<select id="gitProject" required></select></label><label>Mac-Projekt<select id="gitMacProject" required></select></label><button id="linkButton" class="primary">Push-Build aktivieren</button></form><div id="gitLinks"></div></section><section><h2>Build-Verlauf</h2><div id="jobs"></div></section>
 <p id="error" role="alert"></p>
 </article><script type="module" src="/mac-builds.js"></script></body></html>

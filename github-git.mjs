@@ -147,7 +147,7 @@ export function createGitManager({
       const author=task.author;
       if(!message||message.length>200||/[\x00-\x1f]/.test(message)||
          typeof author?.name!=='string'||!(/^[A-Za-z0-9-]{1,100}$/.test(author.name))||
-         typeof author?.email!=='string'||!(/^\d+\+[A-Za-z0-9-]{1,100}@users\.noreply\.github\.com$/.test(author.email)))
+         typeof author?.email!=='string'||!(/^\d+\+[A-Za-z0-9-]{1,100}@users\.noreply\.(?:github\.com|git\.bisqwitt\.dev)$/.test(author.email)))
         throw Error('GitHub Commit-Nachricht oder Autor ungueltig.');
       command(loc,['add','-A','--','.']);
       command(loc,['-c','user.name='+author.name,'-c','user.email='+author.email,'commit','--no-gpg-sign','-m',message]);
@@ -165,7 +165,16 @@ if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename){
     let input='';process.stdin.setEncoding('utf8');
     for await(const chunk of process.stdin){input+=chunk;if(input.length>300000)throw Error('GitHub Auftrag zu gross.')}
     const task=JSON.parse(input);
-    const value=createGitManager()(task);
+    let options={};
+    if(task.provider==='gitea'){
+      const username=task.gitUsername;
+      if(typeof username!=='string'||!(/^[A-Za-z0-9-]{1,100}$/).test(username))throw Error('GitHub Git Benutzer ungueltig.');
+      const workRoot='/data/projects/gitea',metadataRoot='/home/codex-git/repositories/gitea';
+      if(!fs.existsSync(workRoot)){fs.mkdirSync(workRoot,{mode:0o2750});fs.chmodSync(workRoot,0o2750)}
+      if(!fs.existsSync(metadataRoot))fs.mkdirSync(metadataRoot,{mode:0o700});
+      options={workRoot,metadataRoot,remoteUrl:repo=>'https://'+username+'@git.bisqwitt.dev/'+repo+'.git'};
+    }
+    const value=createGitManager(options)(task);
     emit({type:'result',ok:true,value});
   }catch(error){
     emit({type:'result',ok:false,error:String(error.message).startsWith('GitHub ')?error.message:'GitHub Git-Auftrag fehlgeschlagen.'});process.exitCode=1;

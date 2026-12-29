@@ -16,4 +16,5 @@ export function repositoryBranch(value){
 export function repositoryFolder(repo,root='/data/projects/github',paths=path.posix){
   return paths.join(root,...repositoryName(repo).toLowerCase().split('/'));
 }
+export const providerRoot=provider=>provider==='gitea'?'/data/projects/gitea':'/data/projects/github';
 export const gitTaskKinds=new Set(['github-import','github-review','github-pull','github-push']);

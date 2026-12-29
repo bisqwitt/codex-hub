@@ -74,7 +74,7 @@ function bind(id,fn){
 function show(title,text){
  $('heading').textContent=title;$('warning').textContent='';
  folderDialog=moveDialog=null;
- $('githubForm').hidden=$('folderForm').hidden=$('moveForm').hidden=true;
+ $('giteaCreateForm').hidden=$('githubForm').hidden=$('folderForm').hidden=$('moveForm').hidden=true;
  $('projectForm').hidden=text!==undefined;
  $('copy').hidden=$('output').hidden=text===undefined;
  $('output').textContent=text||'';$('modal').showModal();
@@ -162,13 +162,15 @@ async function refresh(){
  const feed=$('feed');
  $('composer').hidden=!project||!!job&&(job.kind!=='chat'||busy(job));
  const gitLocked=s.gitBusy||s.jobs.some(busy);
- const linked=!!(s.githubEnabled&&project?.repo);
+ const linked=!!(project?.repo&&(project.provider==='gitea'?s.giteaEnabled:s.githubEnabled));
+ $('giteaImport').hidden=!s.giteaEnabled||!!folder?.project_id;
+ $('giteaImport').disabled=!!gitLocked;
  $('add').hidden=!!folder?.project_id;
  $('githubImport').hidden=!s.githubEnabled||!!folder?.project_id;
  $('githubImport').textContent=folder?'Repository verbinden':'GitHub importieren';
  $('githubImport').disabled=!!gitLocked;
  $('repoBranch').hidden=!linked;
- $('repoBranch').textContent=linked?project.branch:'';
+ $('repoBranch').textContent=linked?(project.provider==='gitea'?'Bisqwitt Git / ':'')+project.branch:'';
  for(const id of ['githubPull','githubPush','githubDeployment']){
    $(id).hidden=!linked;$(id).disabled=!!gitLocked||(id==='githubPush'&&pushPending);
  }
@@ -443,7 +445,7 @@ bind('recent',e=>{
  if(data.move)return showMoveForm(data.move);
  if(data.thread||data.job)return select(data.thread||data.job);
 });
-bind('add',()=>show('Projekt hinzufügen'));
+bind('add',()=>{if(!state?.giteaEnabled)return show('Projekt hinzufuegen');show('Neues Bisqwitt Git Projekt','');$('output').hidden=$('copy').hidden=true;$('giteaCreateForm').hidden=false;});
 bind('close',()=>$('modal').close());
 $('modal').onclose=()=>{folderDialog=moveDialog=null;$('output').textContent=''};
 bind('copy',async()=>{await navigator.clipboard.writeText($('output').textContent);$('warning').textContent='Kopiert'});
@@ -454,6 +456,12 @@ bind('projectForm',async()=>{
  await startConversation(activeFolder,id);
  if(!activeFolder){$('projects').value=id;await refresh()}
 });
+bind('giteaCreateForm',async()=>{
+ const button=$('giteaCreateForm').querySelector('button');button.disabled=true;
+ try{const {id}=await api('/gitea/create',{name:$('giteaName').value});if(activeFolder)await api('/folders/link',{id:activeFolder,project:id});$('giteaCreateForm').reset();$('modal').close();await startConversation(activeFolder,id);if(!activeFolder){$('projects').value=id;await refresh()}}finally{button.disabled=false}
+});
+let importProvider='github';
+const repoRoute=(p,action)=>'/'+(p?.provider==='gitea'?'gitea':'github')+'/'+action;
 function selectedProject(){return state?.projects.find(p=>p.id===$('projects').value)}
 function renderRepos(){
  const q=$('repoSearch').value.trim().toLowerCase();
@@ -462,13 +470,15 @@ function renderRepos(){
  $('repoCount').textContent=repos.length+' verfügbare Repositories';
  $('importSubmit').disabled=!repos.length;
 }
-bind('githubImport',async()=>{
- const result=await api('/github/repos');
+async function openRepoImport(provider){
+ importProvider=provider;const result=await api('/'+provider+'/repos');
  repoChoices=result.repositories;
- show(activeFolder?'Repository mit Projektordner verbinden':'GitHub-Repository importieren','');
+ show(activeFolder?'Repository mit Projektordner verbinden':(provider==='gitea'?'Bisqwitt Git Repository importieren':'GitHub-Repository importieren'),'');
  $('output').hidden=$('copy').hidden=true;
  $('githubForm').hidden=false;$('repoSearch').value='';renderRepos();
-});
+}
+bind('githubImport',()=>openRepoImport('github'));
+bind('giteaImport',()=>openRepoImport('gitea'));
 $('repoSearch').oninput=renderRepos;
 bind('githubForm',async()=>{
  const repo=$('repoList').value;
@@ -476,7 +486,7 @@ bind('githubForm',async()=>{
  $('importSubmit').disabled=true;
  $('warning').textContent='Repository wird in die Sandbox geklont …';
  try{
-   const {id}=await api('/github/import',{repo});
+   const {id}=await api('/'+importProvider+'/import',{repo});
    if(activeFolder)await api('/folders/link',{id:activeFolder,project:id});
    $('modal').close();await startConversation(activeFolder,id);
    if(!activeFolder){$('projects').value=id;await refresh()}
@@ -484,7 +494,7 @@ bind('githubForm',async()=>{
  }finally{$('importSubmit').disabled=false}
 });
 async function gitReview(){
- const p=selectedProject(),result=await api('/github/review',{project:p.id});
+ const p=selectedProject(),result=await api(repoRoute(p,'review'),{project:p.id});
  const content=(result.status+'\n'+result.diff).trim();
  show('Git-Diff · '+p.repo,content||'Keine Änderungen.');
  const blockers=result.blockedFiles?.length?'\nMögliche Geheimdateien: '+result.blockedFiles.join(', '):'';
@@ -492,7 +502,7 @@ async function gitReview(){
  $('output').textContent=summary+'\n\n'+(content||'Keine Änderungen.');
 }
 bind('diff',async()=>{
- if(selectedProject()?.repo&&state.githubEnabled)return gitReview();
+ if(selectedProject()?.repo&&(selectedProject().provider==='gitea'?state.giteaEnabled:state.githubEnabled))return gitReview();
  show('Git-Diff',(await api('/diff',{project:$('projects').value})).diff.trim()||'Keine Änderungen.');
 });
 bind('githubPull',async()=>{
@@ -500,7 +510,7 @@ bind('githubPull',async()=>{
  if(!p)return;
  show('Pull · '+p.repo,'Repository wird synchronisiert …');
  try{
-   const result=await api('/github/pull',{project:p.id});
+   const result=await api(repoRoute(p,'pull'),{project:p.id});
    $('output').textContent='Synchronisiert: '+p.branch+'\nCommit: '+result.head+'\n'+result.status;
  }catch(e){$('output').textContent='Pull nicht abgeschlossen.';throw e}
  await refresh();
@@ -511,11 +521,11 @@ bind('githubPush',async()=>{
  pushPending=button.disabled=true;
  button.textContent='Commit & Push läuft …';
  try{
-   const review=await api('/github/review',{project:p.id});
+   const review=await api(repoRoute(p,'review'),{project:p.id});
    if(review.blockedFiles?.length)throw Error('Mögliche Geheimdateien erkannt. Details findest du unter „Git-Diff“.');
    if(review.behind)throw Error('Der Remote-Branch ist voraus. Bitte zuerst Pull ausführen.');
    if(!review.dirty&&!review.ahead){message('Keine Änderungen zum Pushen.');return}
-   const result=await api('/github/push',{project:p.id,fingerprint:review.fingerprint,confirm:true});
+   const result=await api(repoRoute(p,'push'),{project:p.id,fingerprint:review.fingerprint,confirm:true});
    message(result.message?'Gepusht: '+result.message:'Commits nach '+result.branch+' gepusht.');
    await refresh();
  }finally{
@@ -526,9 +536,9 @@ bind('githubPush',async()=>{
 });
 bind('githubDeployment',async()=>{
  const p=selectedProject();
- const result=await api('/github/deployment',{project:p.id});
+ const result=await api(repoRoute(p,'deployment'),{project:p.id});
  show('Deployment · '+p.repo,!result.sha?'Noch kein Push über Codex Hub.':
-   'Commit: '+result.sha+'\n\n'+(result.reported.length?result.reported.map(row=>row.name+': '+row.state).join('\n'):'GitHub meldet noch keinen Status. Prüfe das Deployment direkt in Railway.'));
+   'Commit: '+result.sha+'\n\n'+(result.reported.length?result.reported.map(row=>row.name+': '+row.state).join('\n'):'Noch kein Build- oder Deployment-Status. Prüfe das Deployment direkt in Railway.'));
 });
 bind('composer',async()=>{
  const {id,thread}=await api('/chat',{project:$('projects').value,prompt:$('prompt').value,model:selectedModel()||undefined,write:$('mode').value==='write',thread:currentThread||undefined,folder:activeFolder||null});

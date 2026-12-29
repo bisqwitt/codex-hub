@@ -16,7 +16,7 @@
 <nav id="recent" aria-label="Projekte und Gespräche"></nav>
 <button id="status">Anmeldung prüfen</button><button id="logout">Abmelden</button></aside>
 <main>
-<header><button class="mobile" id="openNav" aria-label="Gespräche und Navigation" aria-haspopup="dialog">☰</button><span id="folderContext" hidden></span><select aria-label="Arbeitsprojekt" id="projects"></select><button class="mobile" id="openTools" aria-label="Projektaktionen" aria-haspopup="dialog">•••</button><div id="tools"><button id="add">＋ Projekt</button><button id="githubImport" hidden>GitHub importieren</button><span id="repoBranch" hidden></span><button id="githubPull" hidden>Pull</button><button id="diff">Git-Diff</button><button id="githubPush" class="primary" hidden>Commit &amp; Push</button><button id="githubDeployment" hidden>Deployment</button></div></header>
+<header><button class="mobile" id="openNav" aria-label="Gespräche und Navigation" aria-haspopup="dialog">☰</button><span id="folderContext" hidden></span><select aria-label="Arbeitsprojekt" id="projects"></select><button class="mobile" id="openTools" aria-label="Projektaktionen" aria-haspopup="dialog">•••</button><div id="tools"><button id="add">＋ Projekt</button><button id="giteaImport" hidden>Bisqwitt Git importieren</button><button id="githubImport" hidden>GitHub importieren</button><span id="repoBranch" hidden></span><button id="githubPull" hidden>Pull</button><button id="diff">Git-Diff</button><button id="githubPush" class="primary" hidden>Commit &amp; Push</button><button id="githubDeployment" hidden>Deployment</button></div></header>
 <section id="chat">
 <article id="feed"></article>
 <form id="composer"><textarea id="prompt" required maxlength="30000" placeholder="Was soll Codex erledigen?" aria-label="Auftrag"></textarea>
@@ -62,7 +62,7 @@
 <p id="moveHint"></p>
 <button class="primary">Verschieben</button>
 </form>
-<form id="githubForm" hidden>
+<form id="giteaCreateForm" hidden><label>Repository-Name<input id="giteaName" required maxlength="100" pattern="[A-Za-z0-9][A-Za-z0-9_.-]*"></label><p>Erstellt ein privates Repository in Bisqwitt Git.</p><button class="primary">Projekt erstellen</button></form><form id="githubForm" hidden>
 <label>Repository suchen<input id="repoSearch" type="search" placeholder="owner/repository"></label>
 <label>Repository<select id="repoList" required></select></label>
 <p id="repoCount"></p><button id="importSubmit" class="primary">Importieren</button>

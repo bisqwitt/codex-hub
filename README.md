@@ -229,3 +229,13 @@ For a first test, use a known exported IPA and a harmless command such as
 using the project's scheme and the known working ExportOptions.plist.
 A build job without an "ipa" property still works as before.
 No automatic build-artifact retention is configured yet.
+
+## Bisqwitt Git und automatische iOS-Builds
+
+- In Gitea unter Settings / Applications einen Token des Benutzers `bisqwitt` mit `write:repository` und `read:user` erstellen. Private Repositories muessen erlaubt sein.
+- Den Token im Railway-Service Codex Hub als `CODEX_GITEA_TOKEN` hinterlegen. Ein separates dauerhaftes Webhook-Secret wird im Hub-State generiert; optional kann `CODEX_GITEA_WEBHOOK_SECRET` vorgegeben werden.
+- Im Hub legt **+ Projekt** ein privates, initialisiertes Repository auf Bisqwitt Git an. **Bisqwitt Git importieren** verbindet bestehende Repositories. GitHub-Projekte bleiben unveraendert.
+- Auf dem Mac das private Repository einmalig klonen/verbinden, einen Git-Token mit Leseberechtigung im macOS-Schluesselbund speichern und eine saubere Checkout des richtigen Branches sicherstellen. Xcode-Signierung und IPA-Build-Skript einmalig konfigurieren.
+- Die aktuelle mac-worker.mjs vom Hub herunterladen. Im vorhandenen Projekt-Eintrag in config.json das Feld `"git": {"repo":"bisqwitt/mise","branch":"main","remote":"bisqwitt"}` ergaenzen (Remote-Name ggf. anpassen). Worker neu starten. Der Remote muss HTTPS auf git.bisqwitt.dev nutzen.
+- Im Hub unter **Mac Builds** das importierte Git-Projekt und sein konfiguriertes Mac-Projekt auswaehlen und **Push-Build aktivieren**. Das registriert einen signierten Gitea-Push-Webhook.
+- Ein Push auf den verbundenen Branch erzeugt einen dauerhaften Build-Auftrag. Der Worker prueft die Commit-ID und aktualisiert den sauberen Checkout nur per Fast-Forward. Anschliessend fuehrt er das lokal autorisierte Build-Skript aus, laedt eine frische IPA hoch und zeigt den Installationsbutton an. Ein spaeterer Push kann einen frueheren Auftrag ueberholen; in diesem Fall wird der alte Commit nicht gebaut. Installation auf dem iPhone erfolgt per Antippen, nicht still im Hintergrund.

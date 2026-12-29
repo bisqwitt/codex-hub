@@ -19,6 +19,7 @@ for(const p of config.projects){
     !Array.isArray(p.commands)||!p.commands.length||p.commands.some(c=>!Array.isArray(c)||!c.length||c.some(a=>typeof a!=='string'||a.includes('\0'))||!path.isAbsolute(c[0])))
     throw Error('Invalid project configuration.');
   if(p.ipa!==undefined&&(typeof p.ipa!=='string'||!p.ipa.endsWith('.ipa')))throw Error('Invalid IPA path.');
+  if(p.git&&(!p.ipa||!(/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/).test(p.git.repo)||!(/^[A-Za-z0-9_][A-Za-z0-9_.\/-]*$/).test(p.git.branch)||p.git.branch.includes('..')||!(/^[A-Za-z0-9][A-Za-z0-9_-]*$/).test(p.git.remote||'')))throw Error('Invalid Git configuration.');
   projects.set(p.id,p);
 }
 async function api(route,body){
@@ -34,6 +35,17 @@ function command(args,cwd){
     child.once('error',e=>{clearTimeout(timeout);reject(e)});
     child.once('exit',(code,signal)=>{clearTimeout(timeout);if(code===0&&!signal)resolve();else reject(Error('Command failed ('+(code??signal)+')'));});
   });
+}
+function syncGit(job,p,cwd){
+  if(!p.git||p.git.repo.toLowerCase()!==job.git_repo?.toLowerCase()||p.git.branch!==job.git_branch||!(/^[a-f0-9]{40,64}$/).test(job.git_sha))throw Error('Git mapping mismatch.');
+  const git=(...args)=>execFileSync('/usr/bin/git',['-c','core.hooksPath=/dev/null',...args],{cwd,encoding:'utf8',timeout:45000,env:{...process.env,GIT_TERMINAL_PROMPT:'0'},stdio:['ignore','pipe','pipe']}).trim();
+  const remote=new URL(git('remote','get-url',p.git.remote));
+  if(remote.origin!=='https://git.bisqwitt.dev'||remote.password||remote.search||remote.hash||remote.pathname.toLowerCase()!=='/'+p.git.repo.toLowerCase()+'.git')throw Error('Git remote mismatch.');
+  if(git('branch','--show-current')!==p.git.branch||git('status','--porcelain','--untracked-files=no'))throw Error('Git checkout must be clean and on configured branch.');
+  git('fetch','--no-tags',p.git.remote,'refs/heads/'+p.git.branch);
+  if(git('rev-parse','FETCH_HEAD')!==job.git_sha)throw Error('Push superseded by another commit.');
+  git('merge','--ff-only',job.git_sha);
+  if(git('rev-parse','HEAD')!==job.git_sha)throw Error('Incorrect checkout.');
 }
 async function publishIpa(job,p,cwd){
   const file=fs.realpathSync(path.resolve(cwd,p.ipa));
@@ -70,12 +82,15 @@ async function build(job){
   try{
     if(!p)throw Error('Project not configured.');
     const cwd=fs.realpathSync(p.directory);
+    if(job.git_sha){detail='Git-Commit wird synchronisiert';await report();syncGit(job,p,cwd);}
+    const started=Date.now();
     for(let i=0;i<p.commands.length;i++){
       detail='Schritt '+(i+1)+'/'+p.commands.length;
       await report();
       await command(p.commands[i],cwd);
     }
     if(p.ipa){
+      if(job.git_sha&&fs.statSync(path.resolve(cwd,p.ipa)).mtimeMs<started-1000)throw Error('Build did not produce a fresh IPA.');
       detail='IPA wird in Bisqwitt Storage hochgeladen';
       await report();
       await publishIpa(job,p,cwd);
@@ -87,7 +102,7 @@ async function build(job){
 console.log('Bisqwitt Mac Worker active, '+projects.size+' configured projects.');
 for(;;){
   try{
-    const {job}=await api('poll',{projects:[...projects.values()].map(({id,name})=>({id,name}))});
+    const {job}=await api('poll',{projects:[...projects.values()].map(({id,name,git,ipa})=>({id,name,...(git?{git:{repo:git.repo,branch:git.branch},ipa:!!ipa}:{})}))});
     if(job)await build(job);
   }catch(e){console.error('Worker:',e.message)}
   await delay(5000);
