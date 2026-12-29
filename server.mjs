@@ -13,6 +13,7 @@ import {createGitHubClient} from './github-api.mjs';
 import {repositoryName,repositoryFolder} from './github-shared.mjs';
 import {createApiUsage} from './api-usage.mjs';
 import {createMacBuilds} from './mac-builds.mjs';
+import {createMacDeploy} from './mac-deploy.mjs';
 
 const random=(n=32)=>randomBytes(n).toString('hex');
 const hash=s=>createHash('sha256').update(s).digest('hex');
@@ -33,7 +34,7 @@ async function read(req){
 }
 
 export const publicHost='codex-hub.bisqwitt.dev';
-export function createHub({directory,passcode,worker=execute,workspace=null,remoteWorkspace=false,ssoSecret=null,ssoFetch=fetch,ssoClock=Date.now,githubToken=null,githubFetch=fetch}){
+export function createHub({directory,passcode,worker=execute,workspace=null,remoteWorkspace=false,ssoSecret=null,ssoFetch=fetch,ssoClock=Date.now,githubToken=null,githubFetch=fetch,macDeployToken=null,macDeployFetch=fetch}){
   const online=workspace!==null;
   if(ssoSecret&&!online)throw Error('SSO requires hosted mode.');
   if(githubToken&&!remoteWorkspace)throw Error('GitHub requires the remote Railway workspace.');
@@ -60,6 +61,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
     UPDATE jobs SET status='error',detail='Server neu gestartet' WHERE status IN ('queued','running');`);
   const usage=createApiUsage(db);
   const mac=createMacBuilds(db);
+  const macDeploy=createMacDeploy({secret:macDeployToken,fetchApi:macDeployFetch});
   const one=(sql,...args)=>db.prepare(sql).get(...args);
   const all=(sql,...args)=>db.prepare(sql).all(...args);
   const run=(sql,...args)=>db.prepare(sql).run(...args);
@@ -189,6 +191,17 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         const contents=fs.readFileSync(new URL(file,import.meta.url));
         return res.end(sso&&url==='/'?contents.toString('utf8').replace('<body>','<body data-sso="true">'):contents);
       }
+      if(!post&&(url.startsWith('/mac-install/')||url.startsWith('/mac-manifest/'))){
+        check(macDeploy,'IPA-Verteilung nicht konfiguriert.',503);
+        const token=url.split('/').at(-1),id=macDeploy.verify(token),a=mac.artifact(id);
+        if(url.startsWith('/mac-install/')){
+          res.setHeader('Content-Type','text/html; charset=utf-8');
+          return res.end(macDeploy.page(token,a));
+        }
+        const manifest=await macDeploy.manifest(id,a);
+        res.setHeader('Content-Type','application/xml; charset=utf-8');
+        return res.end(manifest);
+      }
       if(url.startsWith('/mac-worker/')){
         mac.authenticate(req.headers.authorization);
         check(post,'Methode nicht erlaubt.',405);
@@ -196,6 +209,19 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         mac.authenticate(req.headers.authorization);
         if(url==='/mac-worker/poll')return reply(mac.poll(body));
         if(url==='/mac-worker/report')return reply(mac.report(body));
+        if(url==='/mac-worker/prepare-ipa'){
+          check(macDeploy,'IPA-Verteilung nicht konfiguriert.',503);
+          const a=mac.prepareArtifact(body);
+          return reply(await macDeploy.prepare(body.id,a.size));
+        }
+        if(url==='/mac-worker/confirm-ipa'){
+          check(macDeploy,'IPA-Verteilung nicht konfiguriert.',503);
+          const a=mac.pendingArtifact(body);
+          await macDeploy.confirm(body.id,a.size);
+          mac.authenticate(req.headers.authorization);
+          mac.confirmArtifact(body);
+          return reply({ok:true});
+        }
         check(false,'Unbekannter Pfad.',404);
       }
       if(url.startsWith('/v1/')||url==='/api/generate'){
@@ -244,8 +270,12 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
       }
       if(!sso)check(sessions.get(sid)>now(),'Anmeldung erforderlich.',401);
       if(url.startsWith('/mac-builds/')&&sso)check(await sso.owner(req),'Nur der Bisqwitt-Owner darf Mac Builds verwalten.',403);
-      if(!post&&url==='/mac-builds/state')return reply(mac.state());
+      if(!post&&url==='/mac-builds/state')return reply({...mac.state(),distributionEnabled:!!macDeploy});
       if(post&&url==='/mac-builds/pair'){await read(req);return reply(mac.pair(),201)}
+      if(post&&url==='/mac-builds/install'){
+        check(macDeploy,'IPA-Verteilung nicht konfiguriert.',503);
+        const b=await read(req);mac.artifact(b.id);return reply(macDeploy.issue(b.id));
+      }
       if(post&&url==='/mac-builds/start'){const b=await read(req);return reply(mac.enqueue(b.project),202)}
       if(!post&&(url==='/api-usage'||url.startsWith('/api-usage?')))
         return reply(usage.report(new URL(url,'http://localhost').searchParams));
@@ -454,13 +484,17 @@ if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename&&proces
   delete process.env.CODEX_RAILWAY_PROJECT_TOKEN;
   const githubToken=process.env.CODEX_GITHUB_TOKEN||null;
   delete process.env.CODEX_GITHUB_TOKEN;
-  const app=createHub({passcode,directory:'/data/state',workspace:'/data/projects',remoteWorkspace:useRemote,worker,ssoSecret,githubToken});
+  const macDeployToken=process.env.MAC_DEPLOY_STORAGE_TOKEN||null;
+  delete process.env.MAC_DEPLOY_STORAGE_TOKEN;
+  const app=createHub({macDeployToken,passcode,directory:'/data/state',workspace:'/data/projects',remoteWorkspace:useRemote,worker,ssoSecret,githubToken});
   app.listen(Number(process.env.PORT||8080),'0.0.0.0',()=>console.log('Codex Hub bereit'));
 }else if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename){
   const passcode=randomBytes(18).toString('base64url');
   const port=Number(process.env.HUB_PORT||4321);
   const url='http://127.0.0.1:'+port;
-  const app=createHub({passcode,directory:path.resolve(import.meta.dirname,'.data')});
+  const macDeployToken=process.env.MAC_DEPLOY_STORAGE_TOKEN||null;
+  delete process.env.MAC_DEPLOY_STORAGE_TOKEN;
+  const app=createHub({macDeployToken,passcode,directory:path.resolve(import.meta.dirname,'.data')});
   app.listen(port,'127.0.0.1',()=>{
     console.log('Codex Hub · '+url+'\nPersönlicher Zugangscode für diesen Start:\n\n'+passcode+'\n\nFenster offen lassen. Code nicht teilen.');
     if(process.platform==='win32'&&process.argv.includes('--open'))

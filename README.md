@@ -207,3 +207,25 @@ included yet. Build output stays on the Mac; the Hub shows status and step numbe
 The worker stops accepting new requests when disconnected; an already started
 local process may continue. If a connection is lost, inspect the Mac before
 starting another build. Token rotation revokes the preceding worker token.
+
+### OTA distribution via Bisqwitt Storage
+
+Set the same separate random 64-hex MAC_DEPLOY_STORAGE_TOKEN on the
+Codex Hub and Storage Railway services. Do not use or expose the Mac worker
+token here. Deploy Storage first, then Codex Hub. Update mac-worker.mjs on
+the Mac from the existing download URL without replacing the token file.
+
+Add an optional "ipa" property to a locally configured project in config.json,
+pointing at the signed IPA after the configured commands finish. The worker
+extracts app name, bundle ID and build number, requests a private upload
+signature, sends the IPA directly to the bucket and confirms its size.
+Successful jobs have an Install on iPhone button. It creates a signed
+10-minute web install link; its manifest provides a short-lived S3 download
+URL. iOS still prompts the user to confirm installation. A registered,
+correctly provisioned iPhone is required.
+
+For a first test, use a known exported IPA and a harmless command such as
+/usr/bin/sw_vers, then replace the command list with archive/export commands
+using the project's scheme and the known working ExportOptions.plist.
+A build job without an "ipa" property still works as before.
+No automatic build-artifact retention is configured yet.

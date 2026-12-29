@@ -21,7 +21,15 @@ function render(data){
     const row=document.createElement('div');row.className='row';
     const title=document.createElement('strong');title.textContent=(data.projects.find(p=>p.id===j.project)?.name||j.project)+' - '+labels[j.status];
     const meta=document.createElement('p');meta.textContent=new Date(j.created).toLocaleString()+(j.detail?' · '+j.detail:'');
-    row.append(title,meta);return row;
+    row.append(title,meta);
+    if(j.artifact){
+      const detail=document.createElement('p');detail.textContent=j.artifact.title+' / Build '+j.artifact.version;
+      const install=document.createElement('button');install.className='primary';install.textContent='Auf iPhone installieren';
+      install.disabled=!data.distributionEnabled;
+      install.onclick=async()=>{try{const {url}=await api('install',{id:j.id});location.assign(url)}catch(e){fail(e)}};
+      row.append(detail,install);
+    }
+    return row;
   }));
 }
 async function refresh(){render(await api('state'))}

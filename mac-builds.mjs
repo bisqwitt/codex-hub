@@ -1,5 +1,6 @@
 import {randomBytes,createHash} from 'node:crypto';
 import {requireValue as check} from './validation.mjs';
+import {validateArtifact} from './mac-deploy.mjs';
 
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const random=()=>randomBytes(32).toString('hex');
@@ -17,6 +18,35 @@ export function createMacBuilds(db,clock=Date.now){
   const one=(sql,...args)=>db.prepare(sql).get(...args);
   const all=(sql,...args)=>db.prepare(sql).all(...args);
   const run=(sql,...args)=>db.prepare(sql).run(...args);
+  if(!all('PRAGMA table_info(mac_build_jobs)').some(c=>c.name==='artifact'))db.exec('ALTER TABLE mac_build_jobs ADD COLUMN artifact TEXT');
+  if(!all('PRAGMA table_info(mac_build_jobs)').some(c=>c.name==='artifact_ready'))db.exec('ALTER TABLE mac_build_jobs ADD COLUMN artifact_ready INTEGER NOT NULL DEFAULT 0');
+  function activeJob(body){
+    expire();
+    const job=typeof body.id==='string'&&one("SELECT * FROM mac_build_jobs WHERE id=? AND lease=? AND status='running'",body.id,typeof body.lease==='string'?body.lease:'');
+    check(job,'Build nicht mehr aktiv.',409);
+    return job;
+  }
+  function prepareArtifact(body){
+    const job=activeJob(body),artifact=validateArtifact(body.artifact);
+    check(!job.artifact_ready,'IPA bereits hochgeladen.',409);
+    if(job.artifact)check(job.artifact===JSON.stringify(artifact),'IPA-Metadaten wurden geaendert.',409);
+    run('UPDATE mac_build_jobs SET artifact=? WHERE id=?',JSON.stringify(artifact),job.id);
+    return artifact;
+  }
+  function pendingArtifact(body){
+    const job=activeJob(body);
+    check(job.artifact,'Keine IPA vorbereitet.',409);
+    return JSON.parse(job.artifact);
+  }
+  function confirmArtifact(body){
+    pendingArtifact(body);
+    run('UPDATE mac_build_jobs SET artifact_ready=1 WHERE id=?',body.id);
+  }
+  function artifact(id){
+    const job=typeof id==='string'&&one("SELECT artifact FROM mac_build_jobs WHERE id=? AND status='done' AND artifact_ready=1",id);
+    check(job?.artifact,'Kein installierbarer Build.',404);
+    return JSON.parse(job.artifact);
+  }
   const getWorker=()=>one('SELECT * FROM mac_build_worker WHERE singleton=1');
   const expire=()=>run("UPDATE mac_build_jobs SET status='error',detail='Worker-Verbindung verloren; Ausfuehrung auf dem Mac pruefen.' WHERE status='running' AND heartbeat<?",clock()-leaseMs);
   function authenticate(header){
@@ -35,7 +65,7 @@ export function createMacBuilds(db,clock=Date.now){
     expire();
     const worker=getWorker();
     return {paired:!!worker,online:!!worker&&worker.seen>0&&worker.seen>=clock()-leaseMs,projects:worker?JSON.parse(worker.projects):[],
-      jobs:all('SELECT id,project,created,status,detail FROM mac_build_jobs ORDER BY created DESC,rowid DESC LIMIT 25')};
+      jobs:all('SELECT id,project,created,status,detail,artifact,artifact_ready FROM mac_build_jobs ORDER BY created DESC,rowid DESC LIMIT 25').map(({artifact,artifact_ready,...job})=>({...job,artifact:job.status==='done'&&artifact_ready?JSON.parse(artifact):null}))};
   }
   function enqueue(project){
     const s=state();
@@ -69,13 +99,14 @@ export function createMacBuilds(db,clock=Date.now){
   }
   function report(body){
     expire();
-    const job=typeof body.id==='string'&&one("SELECT id FROM mac_build_jobs WHERE id=? AND lease=? AND status='running'",body.id,typeof body.lease==='string'?body.lease:'');
+    const job=typeof body.id==='string'&&one("SELECT id,artifact,artifact_ready FROM mac_build_jobs WHERE id=? AND lease=? AND status='running'",body.id,typeof body.lease==='string'?body.lease:'');
     check(job,'Build nicht mehr aktiv.',409);
     check(['running','done','error'].includes(body.status),'Ungueltiger Status.');
+    check(body.status!=='done'||!job.artifact||job.artifact_ready,'IPA noch nicht verifiziert.',409);
     const detail=typeof body.detail==='string'?body.detail.slice(0,400):'';
     run('UPDATE mac_build_jobs SET status=?,heartbeat=?,detail=? WHERE id=?',body.status,clock(),detail,job.id);
     run('UPDATE mac_build_worker SET seen=? WHERE singleton=1',clock());
     return {ok:true};
   }
-  return {authenticate,pair,state,enqueue,poll,report};
+  return {authenticate,pair,state,enqueue,poll,report,prepareArtifact,pendingArtifact,confirmArtifact,artifact};
 }

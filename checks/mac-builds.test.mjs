@@ -67,3 +67,37 @@ test('Mac worker HTTP endpoints require separate bearer token, and browser endpo
   assert.equal((await call('/mac-worker/report',{id,lease:claimed.job.lease,status:'done'},auth))[0],200);
   const [,state]=await call('/mac-builds/state',undefined,session);assert.equal(state.jobs[0].status,'done');
 });
+
+import {createMacDeploy} from '../mac-deploy.mjs';
+
+test('IPA link only works for a verified finished build and expires after ten minutes',async()=>{
+  const db=new DatabaseSync(':memory:');let now=100000;
+  const mac=createMacBuilds(db,()=>now);mac.pair();
+  const projects=[{id:'demo',name:'Demo'}];mac.poll({projects});
+  const {id}=mac.enqueue('demo'),{job}=mac.poll({projects});
+  const a={size:123,bundleId:'dev.bisqwitt.mise',version:'5',title:'Mise & Test'};
+  const b={id,lease:job.lease};
+  assert.throws(()=>mac.prepareArtifact({...b,artifact:{...a,bundleId:'../bad'}}),{status:400});
+  assert.deepEqual(mac.prepareArtifact({...b,artifact:a}),a);
+  assert.throws(()=>mac.artifact(id),{status:404});
+  assert.throws(()=>mac.report({...b,status:'done'}),{status:409});
+  mac.confirmArtifact(b);
+  mac.report({...b,status:'done'});
+  assert.deepEqual(mac.artifact(id),a);
+  const calls=[];
+  const deployment=createMacDeploy({secret:'a'.repeat(64),clock:()=>now,fetchApi:async(url,options)=>{
+    calls.push({url,options});
+    return Response.json({url:'https://bucket.example/ipa?signature=X&key=Y'});
+  }});
+  const token=deployment.issue(id).url.split('/').at(-1);
+  assert.equal(deployment.verify(token),id);
+  assert.throws(()=>deployment.verify(token.slice(0,-1)+(token.endsWith('1')?'2':'1')),{status:403});
+  assert.match(deployment.page(token,a),/itms-services:\/\//);
+  const xml=await deployment.manifest(id,a);
+  assert.match(xml,/Mise &amp; Test/);
+  assert.match(xml,/signature=X&amp;key=Y/);
+  assert.equal(calls[0].url,'https://storage.bisqwitt.dev/internal/mac-build/download');
+  now+=600000;
+  assert.throws(()=>deployment.verify(token),{status:403});
+  db.close();
+});

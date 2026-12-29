@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
+import {spawn,execFileSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const configFile=path.resolve(process.argv[2]||path.join(os.homedir(),'.bisqwitt-mac-worker','config.json'));
@@ -18,10 +18,11 @@ for(const p of config.projects){
     typeof p.name!=='string'||!p.name||p.name.length>100||typeof p.directory!=='string'||!path.isAbsolute(p.directory)||
     !Array.isArray(p.commands)||!p.commands.length||p.commands.some(c=>!Array.isArray(c)||!c.length||c.some(a=>typeof a!=='string'||a.includes('\0'))||!path.isAbsolute(c[0])))
     throw Error('Invalid project configuration.');
+  if(p.ipa!==undefined&&(typeof p.ipa!=='string'||!p.ipa.endsWith('.ipa')))throw Error('Invalid IPA path.');
   projects.set(p.id,p);
 }
 async function api(route,body){
-  const response=await fetch(origin+'/mac-worker/'+route,{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+  const response=await fetch(origin+'/mac-worker/'+route,{method:'POST',redirect:'error',signal:AbortSignal.timeout(45000),
     headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
   if(!response.ok)throw Error('Hub HTTP '+response.status);
   return response.json();
@@ -33,6 +34,27 @@ function command(args,cwd){
     child.once('error',e=>{clearTimeout(timeout);reject(e)});
     child.once('exit',(code,signal)=>{clearTimeout(timeout);if(code===0&&!signal)resolve();else reject(Error('Command failed ('+(code??signal)+')'));});
   });
+}
+async function publishIpa(job,p,cwd){
+  const file=fs.realpathSync(path.resolve(cwd,p.ipa));
+  const size=fs.statSync(file).size;
+  const script=[
+    'import sys, zipfile, plistlib, json',
+    'with zipfile.ZipFile(sys.argv[1]) as z:',
+    '    name=next(n for n in z.namelist() if n.startswith("Payload/") and n.endswith(".app/Info.plist") and n.count("/")==2)',
+    '    i=plistlib.loads(z.read(name))',
+    '    print(json.dumps({"bundleId":i["CFBundleIdentifier"],"version":str(i["CFBundleVersion"]),"title":i.get("CFBundleDisplayName") or i.get("CFBundleName") or "iOS App"}))'
+  ].join('\n');
+  const metadata=JSON.parse(execFileSync('/usr/bin/python3',['-c',script,file],{encoding:'utf8',timeout:15000,maxBuffer:8192}));
+  const {url,fields}=await api('prepare-ipa',{id:job.id,lease:job.lease,artifact:{...metadata,size}});
+  const destination=new URL(url);
+  if(destination.protocol!=='https:'||destination.username||destination.password||!fields||typeof fields!=='object')throw Error('Invalid upload destination.');
+  const form=new FormData();
+  for(const [key,value] of Object.entries(fields))form.append(key,String(value));
+  form.append('file',await fs.openAsBlob(file,{type:'application/octet-stream'}),path.basename(file));
+  const upload=await fetch(destination,{method:'POST',body:form,redirect:'error',signal:AbortSignal.timeout(240000)});
+  if(!upload.ok)throw Error('IPA upload failed (HTTP '+upload.status+')');
+  await api('confirm-ipa',{id:job.id,lease:job.lease});
 }
 async function build(job){
   const p=projects.get(job.project);
@@ -53,7 +75,12 @@ async function build(job){
       await report();
       await command(p.commands[i],cwd);
     }
-    status='done';detail='Alle konfigurierten Build- und Distributionsschritte erfolgreich.';
+    if(p.ipa){
+      detail='IPA wird in Bisqwitt Storage hochgeladen';
+      await report();
+      await publishIpa(job,p,cwd);
+    }
+    status='done';detail=p.ipa?'IPA bereit zur Installation.':'Alle konfigurierten Build-Schritte erfolgreich.';
   }catch(e){console.error(e.message);status='error';detail='Build fehlgeschlagen. Lokale Worker-Ausgabe pruefen.'}
   finally{clearInterval(timer);while(reporting)await delay(100);await report();}
 }
