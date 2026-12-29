@@ -11,6 +11,7 @@ import {createSsoClient} from './sso-client.mjs';
 import {createSandboxWorker} from './sandbox-client.mjs';
 import {createGitHubClient} from './github-api.mjs';
 import {createGiteaClient,pushEvent} from './gitea-api.mjs';
+import {appleTeamId,swiftUiTemplate} from './ios-template.mjs';
 import {repositoryName,repositoryFolder,providerRoot} from './github-shared.mjs';
 import {createApiUsage} from './api-usage.mjs';
 import {createMacBuilds} from './mac-builds.mjs';
@@ -73,6 +74,8 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
   const one=(sql,...args)=>db.prepare(sql).get(...args);
   const all=(sql,...args)=>db.prepare(sql).all(...args);
   const run=(sql,...args)=>db.prepare(sql).run(...args);
+  db.exec('CREATE TABLE IF NOT EXISTS ios_settings(singleton INTEGER PRIMARY KEY CHECK(singleton=1),team_id TEXT NOT NULL)');
+  const savedTeamId=()=>one('SELECT team_id FROM ios_settings WHERE singleton=1')?.team_id||'';
   if(!all('PRAGMA table_info(repositories)').some(c=>c.name==='provider'))db.exec("BEGIN; ALTER TABLE repositories RENAME TO repositories_old; CREATE TABLE repositories(project_id TEXT PRIMARY KEY,full_name TEXT NOT NULL COLLATE NOCASE,branch TEXT NOT NULL,last_push_sha TEXT,provider TEXT NOT NULL DEFAULT 'github',UNIQUE(provider,full_name)); INSERT INTO repositories(project_id,full_name,branch,last_push_sha) SELECT project_id,full_name,branch,last_push_sha FROM repositories_old; DROP TABLE repositories_old; COMMIT;");
   if(!all('PRAGMA table_info(jobs)').some(c=>c.name==='model'))db.exec('ALTER TABLE jobs ADD COLUMN model TEXT');
   function getFolder(id){
@@ -304,12 +307,15 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
       if(post&&url==='/mac-builds/start'){const b=await read(req);return reply(mac.enqueue(b.project),202)}
       if(!post&&(url==='/api-usage'||url.startsWith('/api-usage?')))
         return reply(usage.report(new URL(url,'http://localhost').searchParams));
-      if(!post&&url==='/state')return reply({
-        githubEnabled:!!github,giteaEnabled:!!gitea&&(!sso||await sso.owner(req)),gitBusy,projects:all('SELECT p.*,r.full_name AS repo,r.branch,r.last_push_sha,r.provider FROM projects p LEFT JOIN repositories r ON r.project_id=p.id ORDER BY p.rowid DESC'),
+      if(!post&&url==='/state'){
+        const giteaEnabled=!!gitea&&(!sso||await sso.owner(req));
+        return reply({
+        githubEnabled:!!github,giteaEnabled,...(giteaEnabled?{iosTeamId:savedTeamId(),iosAutoBuild:!!(macDeploy&&giteaWebhookSecret&&mac.state().managedSetup)}:{}),gitBusy,projects:all('SELECT p.*,r.full_name AS repo,r.branch,r.last_push_sha,r.provider FROM projects p LEFT JOIN repositories r ON r.project_id=p.id ORDER BY p.rowid DESC'),
         folders:all('SELECT id,name,project_id,created FROM conversation_folders ORDER BY created,id'),
         threads:conversationThreads(),
         tokens:all('SELECT id,label,scope,created FROM tokens ORDER BY created DESC'),
         jobs:all('SELECT id,owner,kind,created,status,substr(title,1,100) title,project,thread,mode,detail FROM jobs ORDER BY created DESC LIMIT 100')});
+      }
       if(url.startsWith('/gitea/')&&sso)check(await sso.owner(req),'Nur der Owner darf Bisqwitt Git verwalten.',403);
       if(!post&&url==='/gitea/repos'){check(gitea,'Bisqwitt Git nicht konfiguriert.',503);return reply({repositories:await gitea.repositories()});}
       if(!post&&url==='/github/repos'){
@@ -401,9 +407,18 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         if(action==='import'||action==='create'&&provider==='gitea'){
           let repo;
           try{if(action==='import')repo=repositoryName(b.repo)}catch{check(false,'GitHub Repository ungueltig.')}
+          const ios=action==='create'&&b.type==='ios';
+          if(action==='create')check(b.type===undefined||['generic','ios'].includes(b.type),'Projekttyp ungueltig.');
+          const teamId=ios?appleTeamId(b.teamId||savedTeamId()):null;
+          const template=ios?swiftUiTemplate({name:b.name,appName:b.appName,teamId}):null;
+          if(ios)check(b.confirm===true,'Automatische Builds bestaetigen.',400);
           return reply(await withGit(async()=>{
             const info=action==='create'?await git.create(b.name):await git.repository(repo);
             check(!info.archived,'Dieses Repository ist archiviert.',400);
+            if(template){
+              try{await git.createFiles(info.fullName,info.branch,template.files)}catch{check(false,'Repository '+info.fullName+' wurde erstellt, aber die SwiftUI-Vorlage konnte nicht gespeichert werden. Repository pruefen.',502)}
+              run('INSERT INTO ios_settings(singleton,team_id) VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET team_id=excluded.team_id',teamId);
+            }
             const existing=one('SELECT project_id FROM repositories WHERE full_name=? COLLATE NOCASE AND provider=?',info.fullName,provider);
             if(existing)return {id:existing.project_id};
             const expected=repositoryFolder(info.fullName,providerRoot(provider));
@@ -413,10 +428,20 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
             const id=random(12);
             db.exec('BEGIN');
             try{
-              run('INSERT INTO projects VALUES(?,?,?)',id,info.fullName,expected);
+              run('INSERT INTO projects VALUES(?,?,?)',id,template?b.appName.trim():info.fullName,expected);
               run('INSERT INTO repositories(project_id,full_name,branch,provider) VALUES(?,?,?,?)',id,info.fullName,info.branch,provider);
               db.exec('COMMIT');
             }catch(error){db.exec('ROLLBACK');throw error}
+            if(template){
+              let setup=null,warning=null;
+              try{
+                check(macDeploy&&giteaWebhookSecret,'Git/IPA-Verteilung noch nicht eingerichtet.',503);
+                mac.validateSetup(info.fullName,info.branch,template.scheme,template.container);
+                await git.ensureHook(info.fullName,giteaWebhookSecret);
+                setup=mac.enqueueSetup(info.fullName,info.branch,template.scheme,template.container);
+              }catch(error){warning=(error.status?error.message:'Webhook-Einrichtung fehlgeschlagen.')+' Projekt kann unter Mac Builds eingerichtet werden.'}
+              return {id,bundleId:template.bundleId,setup,warning};
+            }
             return {id};
           }),201);
         }

@@ -29,6 +29,12 @@ export function createGiteaClient({token,fetchApi=fetch}){
       if(typeof name!=='string'||!(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/).test(name)||name.toLowerCase().endsWith('.git'))fail('Ungueltiger Repository-Name.',400);
       return info(await call('/user/repos',{name,private:true,auto_init:true,default_branch:'main'}));
     },
+    async createFiles(repo,branch,files){
+      // Only create new files; never overwrite existing repository content.
+      const items=Object.entries(files);
+      if(!items.length||items.length>20||items.some(([p,c])=>typeof c!=='string'||!p.split('/').every(segment=>segment&&segment!=='.'&&segment!=='..')||!(/^[A-Za-z0-9_.\/-]+$/.test(p))||Buffer.byteLength(c)>200000))fail('Ungueltige Projektvorlage.',400);
+      return call(route(repo)+'/contents',{branch:repositoryBranch(branch),message:'Initialize SwiftUI iOS app',files:items.map(([path,content])=>({operation:'create',path,content:Buffer.from(content,'utf8').toString('base64')}))});
+    },
     async author(){
       const u=await call('/user');
       if(!Number.isSafeInteger(u.id)||typeof u.login!=='string'||!(/^[A-Za-z0-9-]{1,100}$/).test(u.login))fail('Bisqwitt Git Benutzer ungueltig.');

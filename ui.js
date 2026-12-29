@@ -445,7 +445,7 @@ bind('recent',e=>{
  if(data.move)return showMoveForm(data.move);
  if(data.thread||data.job)return select(data.thread||data.job);
 });
-bind('add',()=>{if(!state?.giteaEnabled)return show('Projekt hinzufuegen');show('Neues Bisqwitt Git Projekt','');$('output').hidden=$('copy').hidden=true;$('giteaCreateForm').hidden=false;});
+bind('add',()=>{if(!state?.giteaEnabled)return show('Projekt hinzufuegen');show('Neues Bisqwitt Git Projekt','');$('output').hidden=$('copy').hidden=true;$('giteaCreateForm').hidden=false;$('giteaTeamId').value=state.iosTeamId||'';renderCreateType();});
 bind('close',()=>$('modal').close());
 $('modal').onclose=()=>{folderDialog=moveDialog=null;$('output').textContent=''};
 bind('copy',async()=>{await navigator.clipboard.writeText($('output').textContent);$('warning').textContent='Kopiert'});
@@ -456,9 +456,32 @@ bind('projectForm',async()=>{
  await startConversation(activeFolder,id);
  if(!activeFolder){$('projects').value=id;await refresh()}
 });
+let lastAutoRepo='';
+function renderCreateType(){
+ const ios=$('giteaType').value==='ios';
+ $('giteaIosFields').hidden=$('giteaBundle').hidden=!ios;
+ $('giteaAppName').required=$('giteaTeamId').required=ios;
+ $('giteaName').pattern=ios?'[a-z0-9][a-z0-9-]{0,62}':'[A-Za-z0-9][A-Za-z0-9_.-]*';
+ $('giteaCreateHint').textContent=ios?'Erstellt ein privates Repository mit SwiftUI-Projekt und richtet automatische Mac-Builds ein.':'Erstellt ein privates Repository in Bisqwitt Git.';
+ $('giteaIosHint').textContent=state?.iosAutoBuild?'Der Mac-Worker richtet das Projekt ein und startet den ersten Build.':'Das iOS-Projekt wird erstellt; Mac-Worker bzw. IPA-Verteilung muss noch eingerichtet sein.';
+ $('giteaBundle').textContent='Bundle Identifier: dev.bisqwitt.'+($('giteaName').value||'…');
+}
+$('giteaType').onchange=renderCreateType;
+$('giteaName').oninput=renderCreateType;
+$('giteaAppName').oninput=()=>{
+ const slug=$('giteaAppName').value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,63).replace(/-+$/,'');
+ if(!$('giteaName').value||$('giteaName').value===lastAutoRepo)$('giteaName').value=slug;
+ lastAutoRepo=slug;renderCreateType();
+};
 bind('giteaCreateForm',async()=>{
  const button=$('giteaCreateForm').querySelector('button');button.disabled=true;
- try{const {id}=await api('/gitea/create',{name:$('giteaName').value});if(activeFolder)await api('/folders/link',{id:activeFolder,project:id});$('giteaCreateForm').reset();$('modal').close();await startConversation(activeFolder,id);if(!activeFolder){$('projects').value=id;await refresh()}}finally{button.disabled=false}
+ try{
+   const type=$('giteaType').value,ios=type==='ios';
+   $('warning').textContent=ios?'SwiftUI-Projekt und Mac-Build werden eingerichtet ...':'Repository wird erstellt ...';
+   const {id,setup,warning}=await api('/gitea/create',{name:$('giteaName').value,type,...(ios?{appName:$('giteaAppName').value,teamId:$('giteaTeamId').value.trim().toUpperCase(),confirm:true}:{})});
+   if(activeFolder)await api('/folders/link',{id:activeFolder,project:id});$('giteaCreateForm').reset();lastAutoRepo='';$('modal').close();await startConversation(activeFolder,id);if(!activeFolder){$('projects').value=id;await refresh()}
+   if(ios)message(setup?'iOS-Projekt erstellt. Erster Build wartet unter Mac Builds.':warning||'iOS-Projekt erstellt. Mac Builds einrichten.');
+ }finally{button.disabled=false}
 });
 let importProvider='github';
 const repoRoute=(p,action)=>'/'+(p?.provider==='gitea'?'gitea':'github')+'/'+action;

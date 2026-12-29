@@ -62,7 +62,9 @@
 <p id="moveHint"></p>
 <button class="primary">Verschieben</button>
 </form>
-<form id="giteaCreateForm" hidden><label>Repository-Name<input id="giteaName" required maxlength="100" pattern="[A-Za-z0-9][A-Za-z0-9_.-]*"></label><p>Erstellt ein privates Repository in Bisqwitt Git.</p><button class="primary">Projekt erstellen</button></form><form id="githubForm" hidden>
+<form id="giteaCreateForm" hidden><label>Projekttyp<select id="giteaType"><option value="generic">Allgemein / Web / Backend</option><option value="ios">iOS-App (SwiftUI)</option></select></label>
+<div id="giteaIosFields" hidden><label>App-Name<input id="giteaAppName" maxlength="70" placeholder="Meine App"></label><label>Apple Team ID<input id="giteaTeamId" maxlength="10" autocomplete="off" placeholder="10 Zeichen"></label><p id="giteaIosHint"></p><p>Die Team ID wird für weitere iOS-Projekte gespeichert.</p></div>
+<label>Repository-Name<input id="giteaName" required maxlength="100" pattern="[A-Za-z0-9][A-Za-z0-9_.-]*"></label><p id="giteaBundle" hidden></p><p id="giteaCreateHint">Erstellt ein privates Repository in Bisqwitt Git.</p><button class="primary">Projekt erstellen</button></form><form id="githubForm" hidden>
 <label>Repository suchen<input id="repoSearch" type="search" placeholder="owner/repository"></label>
 <label>Repository<select id="repoList" required></select></label>
 <p id="repoCount"></p><button id="importSubmit" class="primary">Importieren</button>
