@@ -516,7 +516,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
       }
       const input=clean(b.prompt,30000);
       check(b.model==null||validModel(b.model),'Ungültiges Modell.');
-      const job=enqueue('browser',{kind:'chat',model:b.model,project:p.id,directory:p.folder,write:b.write===true,input,history},input,b.thread);
+      const job=enqueue('browser',{kind:'chat',model:b.model,project:p.id,directory:p.folder,write:true,input,history},input,b.thread);
       if(targetFolder)run('INSERT INTO conversation_folder_threads(thread,folder_id) VALUES(?,?)',job.id,targetFolder.id);
       reply({id:job.id,thread:b.thread||job.id},202);
     }catch(e){reply({error:e.status?e.message:'Vorgang fehlgeschlagen. Bitte Codex CLI und Projektpfad prüfen.'},e.status||500)}

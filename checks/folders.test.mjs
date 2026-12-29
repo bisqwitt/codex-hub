@@ -148,5 +148,15 @@ test('folder UI creates empty folder, connects imported repo, and starts indepen
  assert.match(get('recent').innerHTML,/Second task/);
  const chats=calls.filter(c=>c.route==='/chat');
  assert.equal(chats.length,2);
- assert.ok(chats.every(c=>c.body.folder==='folder1'&&!c.body.thread));
+ assert.ok(chats.every(c=>c.body.folder==='folder1'&&!c.body.thread&&c.body.write===true));
+ assert.equal(get('mode'),undefined);
+ await get('projectNav').onclick(event);
+ assert.equal(get('projectView').hidden,false);
+ assert.equal(get('chat').hidden,true);
+ assert.match(get('projectList').innerHTML,/fixture\/repo/);
+ get('projectSearch').value='missing';get('projectSearch').oninput();
+ assert.doesNotMatch(get('projectList').innerHTML,/fixture\/repo/);
+ await get('chatNav').onclick(event);
+ assert.equal(get('chat').hidden,false);
+ assert.equal(get('projectView').hidden,true);
 });

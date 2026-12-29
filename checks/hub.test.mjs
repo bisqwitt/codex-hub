@@ -80,12 +80,14 @@ test('browser authentication, workspace and isolated API permissions',async t=>{
  await r('/login',{code:passcode});
  const {id:project}=await r('/project',{name:'Demo',folder:directory},201);
  await r('/chat',{project,prompt:'invalid',model:'--help'},400);
- const {id}=await r('/chat',{project,prompt:'hello',write:true,model:'test-model'},202);
+ const {id}=await r('/chat',{project,prompt:'hello',write:false,model:'test-model'},202);
  assert.equal(calls[0].model,'test-model');
+ assert.equal(calls[0].write,true);
  assert.equal((await r('/thread/'+id)).jobs[0].model,'test-model');
  assert.equal((await r('/job/'+id)).answer,'OK');
  await r('/chat',{project,prompt:'next',thread:id},202);
  assert.match(calls[1].history,/hello/);
+ assert.equal(calls[1].write,true);
  const {token}=await r('/tokens',{label:'first',scope:'ask'},201);
  const other=await r('/tokens',{label:'other',scope:'ask'},201);
  const state=await r('/state');

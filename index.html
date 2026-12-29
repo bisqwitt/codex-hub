@@ -1,55 +1,99 @@
 <!doctype html>
-<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-<title>Codex Hub</title><link rel="stylesheet" href="/github-dark.min.css"><link rel="stylesheet" href="/ui.css">
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>Codex Hub</title><link rel="stylesheet" href="/github-dark.min.css"><link rel="stylesheet" href="/ui.css"></head>
 <body>
-<form id="login" class="card" hidden>
-<b class="brand">Codex <em>Hub</em></b><h1>Willkommen zurück</h1>
-<p id="loginHint">Den Zugangscode findest du im Terminalfenster, das sich beim Start des Hubs geöffnet hat.</p>
-<label>Zugangscode<input type="password" autocomplete="off" required id="code"></label>
-<button class="primary">Anmelden →</button></form>
+<form id="login" class="card login-card" hidden>
+<div class="brand"><span class="brand-mark" aria-hidden="true">⌘</span><span>Codex<span class="brand-accent">Hub</span></span></div>
+<h1>Willkommen zurück</h1><p id="loginHint">Den Zugangscode findest du im Terminalfenster, das sich beim Start des Hubs geöffnet hat.</p>
+<label>Zugangscode<input type="password" autocomplete="off" required id="code"></label><button class="primary wide">Anmelden</button>
+</form>
 <div id="app" hidden>
-<aside id="sidebar"><b class="brand">Codex <em>Hub</em></b>
-<a href="https://bisqwitt.dev/" id="lobbyLink" hidden>← Bisqwitt Lobby</a>
-<button id="fresh">＋ &nbsp; Neues Gespräch</button>
-<button id="keys">⚿ &nbsp; API-Zugänge</button>
-<a href="/mac-builds.html" id="macBuildsLink">Mac Builds</a><div class="sidebar-actions"><button id="folderCreate">+ &nbsp; Neuer Ordner</button></div>
-<nav id="recent" aria-label="Projekte und Gespräche"></nav>
-<button id="status">Anmeldung prüfen</button><button id="logout">Abmelden</button></aside>
-<main>
-<header><button class="mobile" id="openNav" aria-label="Gespräche und Navigation" aria-haspopup="dialog">☰</button><span id="folderContext" hidden></span><select aria-label="Arbeitsprojekt" id="projects"></select><button class="mobile" id="openTools" aria-label="Projektaktionen" aria-haspopup="dialog">•••</button><div id="tools"><button id="add">＋ Projekt</button><button id="giteaImport" hidden>Bisqwitt Git importieren</button><button id="githubImport" hidden>GitHub importieren</button><span id="repoBranch" hidden></span><button id="githubPull" hidden>Pull</button><button id="diff">Git-Diff</button><button id="githubPush" class="primary" hidden>Commit &amp; Push</button><button id="githubDeployment" hidden>Deployment</button></div></header>
-<section id="chat">
-<article id="feed"></article>
-<form id="composer"><textarea id="prompt" required maxlength="30000" placeholder="Was soll Codex erledigen?" aria-label="Auftrag"></textarea>
-<footer><select id="model" aria-label="Modell"><option value="">Standardmodell</option></select><input hidden id="modelId" placeholder="Modell-ID" aria-label="Eigene Modell-ID" required disabled pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,79}"><select id="mode" aria-label="Berechtigungen"><option value="read">Nur lesen</option><option value="write">Projekt bearbeiten</option></select><button class="primary" aria-label="Senden">↑</button></footer></form>
-</section>
-<section id="api" hidden><h1>API-Zugänge</h1>
-<p>Erstelle pro Anwendung einen eigenen Token. Automatisierungen erhalten nur den mitgeschickten Text und können keine Projektordner auswählen.</p>
-<form id="issue" class="card"><label>Name<input id="label" required maxlength="70" placeholder="z. B. Testwerk"></label>
-<label>Berechtigung<select id="scope"><option value="tests">Testvorschläge</option><option value="ask">Textanfragen</option></select></label>
-<button class="primary">Token erstellen</button></form>
-<div id="tokens"></div>
-<div id="usagePanel">
-  <div class="usage-heading"><h2>API-Nutzung</h2><button id="usageRefresh" type="button">Aktualisieren</button></div>
-  <div class="usage-filters">
-    <label>Zeitraum<select id="usageDays"><option value="7">Letzte 7 Tage</option><option value="30" selected>Letzte 30 Tage</option><option value="90">Letzte 90 Tage</option><option value="all">Gesamter Zeitraum</option></select></label>
-    <label>API-Zugang<select id="usageToken"><option value="">Alle Zugänge</option></select></label>
+<aside id="sidebar">
+  <div class="sidebar-top">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">⌘</span><span>Codex<span class="brand-accent">Hub</span></span></div>
+    <button id="fresh" class="primary new-chat"><span aria-hidden="true">＋</span> Neues Gespräch</button>
+    <nav class="main-nav" aria-label="Arbeitsbereiche">
+      <button id="chatNav" class="nav-link active"><span class="nav-icon" aria-hidden="true">◫</span> Chat</button>
+      <button id="projectNav" class="nav-link"><span class="nav-icon" aria-hidden="true">▤</span> Projekte</button>
+      <a href="/mac-builds.html" id="macBuildsLink" class="nav-link"><span class="nav-icon" aria-hidden="true">▣</span> Mac Builds</a>
+      <button id="keys" class="nav-link"><span class="nav-icon" aria-hidden="true">⌗</span> API &amp; Nutzung</button>
+    </nav>
   </div>
-  <div id="usageSummary" class="usage-summary" aria-live="polite"></div>
-  <p class="usage-note">Tokenzahlen stammen von Codex. Cache-Tokens sind bereits in den Input-Tokens enthalten. Fehlende Messungen werden nicht als 0 gewertet; die Zahlen entsprechen nicht direkt dem ChatGPT-Kontingent.</p>
-  <h2>Pro Zugang</h2>
-  <div class="usage-scroll"><table class="usage-table"><thead><tr><th>Zugang</th><th>HTTP-Anfragen</th><th>KI-Aufträge</th><th>Input</th><th>Output</th><th>Zuletzt</th></tr></thead><tbody id="usageByToken"></tbody></table></div>
-  <h2>Anfrageverlauf</h2>
-  <p class="usage-note">Textanfragen: Vorschau bis 2'000 Zeichen. Testanfragen: Dateiname, Sprache, Framework, Kontextdateinamen und Anforderungsvorschau; kein Quellcode oder Diff. Nur Anfragen mit gültigem API-Token, ab Aktivierung dieser Funktion.</p>
-  <div class="usage-scroll"><table class="usage-table"><thead><tr><th>Zeit / Zugang</th><th>Anfrage</th><th>Status</th><th>Tokens</th></tr></thead><tbody id="usageRows"></tbody></table></div>
-  <div class="usage-pagination"><button id="usagePrev" type="button">Zurück</button><span id="usagePage"></span><button id="usageNext" type="button">Weiter</button></div>
-</div>
-</section>
+  <div class="conversation-heading"><span>Gespräche</span><button id="folderCreate" class="icon-button" title="Neuer Gesprächsordner" aria-label="Neuer Gesprächsordner">＋</button></div>
+  <div class="search-field"><span aria-hidden="true">⌕</span><input type="search" id="conversationSearch" placeholder="Gespräche suchen" aria-label="Gespräche suchen"></div>
+  <nav id="recent" aria-label="Gesprächsordner und Verlauf"></nav>
+  <div class="sidebar-footer">
+    <button id="status" class="nav-link status-link">Codex-Verbindung prüfen</button>
+    <a href="https://bisqwitt.dev/" id="lobbyLink" class="nav-link" hidden>↗ Bisqwitt Lobby</a>
+    <button id="logout" class="nav-link">Abmelden</button>
+  </div>
+</aside>
+<main>
+  <header class="app-header">
+    <button class="mobile icon-button" id="openNav" aria-label="Navigation öffnen" aria-haspopup="dialog">☰</button>
+    <div class="header-context"><div id="pageTitle" class="page-title" hidden></div>
+      <div id="chatHeader" class="chat-context">
+        <span class="header-label">Arbeitsprojekt</span><select aria-label="Arbeitsprojekt" id="projects"></select>
+        <span id="folderContext" hidden></span>
+      </div>
+    </div>
+    <div id="chatActions" class="header-actions">
+      <span id="repoBranch" class="branch-pill" hidden></span>
+      <button id="githubPush" class="primary push-button" hidden>Commit &amp; Push</button>
+      <button id="openTools" class="action-menu" aria-label="Projektaktionen" aria-haspopup="dialog"><span aria-hidden="true">⋯</span><span class="action-label">Projektaktionen</span></button>
+    </div>
+  </header>
+  <section id="chat">
+    <article id="feed" aria-label="Gespräch"></article>
+    <div class="composer-wrap">
+      <form id="composer">
+        <textarea id="prompt" required maxlength="30000" placeholder="Was möchtest du mit Codex umsetzen?" aria-label="Auftrag"></textarea>
+        <footer><div class="model-picker"><label for="model" class="sr-only">Modell</label><select id="model" aria-label="Modell"><option value="">Standardmodell</option></select><input hidden id="modelId" placeholder="Modell-ID" aria-label="Eigene Modell-ID" required disabled pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,79}"></div><span id="composerStatus" class="composer-status" role="status"></span><button class="primary send-button" aria-label="Senden"><span>Senden</span> ↑</button></footer>
+      </form>
+      <p id="composerHint" class="composer-hint">Enter zum Senden · Shift + Enter für einen Zeilenumbruch</p>
+    </div>
+  </section>
+  <section id="projectView" class="workspace-page" hidden>
+    <div class="page-heading"><div><h1>Projekte</h1><p>Deine Arbeitsprojekte und Git-Repositories.</p></div><button id="newProject" class="primary">＋ Projekt erstellen</button></div>
+    <div class="page-toolbar"><div class="search-field project-search"><span aria-hidden="true">⌕</span><input id="projectSearch" type="search" placeholder="Projekt suchen" aria-label="Projekt suchen"></div><button id="importGitProject" hidden>Bisqwitt Git importieren</button><button id="importGithubProject" hidden>GitHub importieren</button></div>
+    <div id="projectList" class="project-grid"></div>
+  </section>
+  <section id="api" class="workspace-page" hidden>
+    <div class="page-heading"><div><h1>API &amp; Nutzung</h1><p>Verwalte Zugänge und sieh, wie deine Automatisierungen Codex nutzen.</p></div><button id="usageRefresh" type="button">Aktualisieren</button></div>
+    <section class="panel">
+      <div class="section-heading"><h2>API-Zugänge</h2><span id="tokenCount" class="subtle"></span></div>
+      <div class="token-grid"><div id="tokens"></div><form id="issue" class="form-panel"><h3>Neuer Zugang</h3><label>Name<input id="label" required maxlength="70" placeholder="z. B. Buglab"></label>
+      <label>Berechtigung<select id="scope"><option value="tests">Testvorschläge</option><option value="ask">Textanfragen</option></select></label>
+      <button class="primary">Token erstellen</button><p class="subtle">API-Tokens haben keinen Zugriff auf deine Projektordner.</p></form></div>
+    </section>
+    <section id="usagePanel" class="panel">
+      <div class="section-heading"><h2>API-Nutzung</h2></div>
+      <div class="usage-filters">
+        <label>Zeitraum<select id="usageDays"><option value="7">Letzte 7 Tage</option><option value="30" selected>Letzte 30 Tage</option><option value="90">Letzte 90 Tage</option><option value="all">Gesamter Zeitraum</option></select></label>
+        <label>API-Zugang<select id="usageToken"><option value="">Alle Zugänge</option></select></label>
+      </div>
+      <div id="usageSummary" class="usage-summary" aria-live="polite"></div>
+      <details class="usage-note"><summary>Hinweis zur Tokenmessung</summary>Cache-Tokens sind bereits in den Input-Tokens enthalten. Fehlende Messungen werden nicht als 0 gewertet. Die Zahlen entsprechen nicht direkt dem ChatGPT-Kontingent.</details>
+      <h3>Pro Zugang</h3>
+      <div class="usage-scroll"><table class="usage-table"><thead><tr><th>Zugang</th><th>HTTP-Anfragen</th><th>KI-Aufträge</th><th>Input</th><th>Output</th><th>Zuletzt</th></tr></thead><tbody id="usageByToken"></tbody></table></div>
+      <h3>Anfrageverlauf</h3>
+      <details class="usage-note"><summary>Welche Daten werden angezeigt?</summary>Textanfragen: Vorschau bis 2'000 Zeichen. Testanfragen: Dateiname, Sprache, Framework, Kontextdateinamen und Anforderungsvorschau; kein Quellcode oder Diff.</details>
+      <div class="usage-scroll"><table class="usage-table"><thead><tr><th>Zeit / Zugang</th><th>Anfrage</th><th>Status</th><th>Tokens</th></tr></thead><tbody id="usageRows"></tbody></table></div>
+      <div class="usage-pagination"><button id="usagePrev" type="button">Zurück</button><span id="usagePage"></span><button id="usageNext" type="button">Weiter</button></div>
+    </section>
+    <section class="panel"><div class="section-heading"><h2>Letzte API-Aufträge</h2></div><div id="apiJobs"></div></section>
+  </section>
 </main></div>
-<dialog id="drawer" aria-labelledby="drawerTitle"><div class="drawer-head"><strong id="drawerTitle"></strong><button id="dismiss" aria-label="Schließen">×</button></div></dialog>
-<dialog id="modal"><button class="right" id="close">Schliessen</button><h2 id="heading"></h2>
+<dialog id="drawer" aria-labelledby="drawerTitle"><div class="drawer-head"><strong id="drawerTitle"></strong><button id="dismiss" class="icon-button" aria-label="Schliessen">×</button></div>
+  <div id="tools" hidden>
+    <div class="menu-group"><span class="menu-label">Repository</span><button id="githubPull" hidden>Pull · synchronisieren</button><button id="diff">Änderungen ansehen</button><button id="githubDeployment" hidden>Build- / Deployment-Status</button></div>
+    <div class="menu-group"><span class="menu-label">Arbeitsprojekte</span><button id="add">＋ Neues Projekt</button><button id="giteaImport" hidden>Bisqwitt Git importieren</button><button id="githubImport" hidden>GitHub importieren</button></div>
+  </div>
+</dialog>
+<dialog id="modal"><div class="dialog-header"><h2 id="heading"></h2><button id="close" class="icon-button" aria-label="Schliessen">×</button></div>
 <form id="projectForm"><label>Projektname<input id="name" required maxlength="70"></label>
 <label>Lokaler Ordner<input id="folder" required placeholder="C:\workplace\mein-projekt"></label>
-<p>Wähle nur vertrauenswürdige Projektordner. Im Bearbeitungsmodus darf Codex Dateien ändern und Befehle ausführen.</p>
+<p>Wähle nur vertrauenswürdige Projektordner. Codex darf Dateien im Projekt ändern und Befehle ausführen.</p>
 <button class="primary">Hinzufügen</button></form><pre id="output"></pre><button id="copy">Kopieren</button>
 <form id="folderForm" hidden>
 <label>Ordnername<input id="folderName" required maxlength="70" autocomplete="off"></label>
@@ -57,17 +101,10 @@
 <p id="folderHint"></p>
 <div class="dialog-actions"><button id="folderSave" class="primary">Speichern</button><button id="folderDelete" type="button" class="danger" hidden>Ordner entfernen</button></div>
 </form>
-<form id="moveForm" hidden>
-<label>Zielordner<select id="moveTarget"></select></label>
-<p id="moveHint"></p>
-<button class="primary">Verschieben</button>
-</form>
+<form id="moveForm" hidden><label>Zielordner<select id="moveTarget"></select></label><p id="moveHint"></p><button class="primary">Verschieben</button></form>
 <form id="giteaCreateForm" hidden><label>Projekttyp<select id="giteaType"><option value="generic">Allgemein / Web / Backend</option><option value="ios">iOS-App (SwiftUI)</option></select></label>
-<div id="giteaIosFields" hidden><label>App-Name<input id="giteaAppName" maxlength="70" placeholder="Meine App"></label><label>Apple Team ID<input id="giteaTeamId" maxlength="10" autocomplete="off" placeholder="10 Zeichen"></label><p id="giteaIosHint"></p><p>Die Team ID wird für weitere iOS-Projekte gespeichert.</p></div>
-<label>Repository-Name<input id="giteaName" required maxlength="100" pattern="[A-Za-z0-9][A-Za-z0-9_.-]*"></label><p id="giteaBundle" hidden></p><p id="giteaCreateHint">Erstellt ein privates Repository in Bisqwitt Git.</p><button class="primary">Projekt erstellen</button></form><form id="githubForm" hidden>
-<label>Repository suchen<input id="repoSearch" type="search" placeholder="owner/repository"></label>
-<label>Repository<select id="repoList" required></select></label>
-<p id="repoCount"></p><button id="importSubmit" class="primary">Importieren</button>
-</form>
+<div id="giteaIosFields" hidden><label>App-Name<input id="giteaAppName" maxlength="70" placeholder="Meine App"></label><label>Apple Team ID<input id="giteaTeamId" maxlength="10" autocomplete="off" placeholder="10 Zeichen"></label><p id="giteaIosHint"></p><p class="subtle">Die Team ID wird für weitere iOS-Projekte gespeichert.</p></div>
+<label>Repository-Name<input id="giteaName" required maxlength="100" pattern="[A-Za-z0-9][A-Za-z0-9_.-]*"></label><p id="giteaBundle" hidden></p><p id="giteaCreateHint">Erstellt ein privates Repository in Bisqwitt Git.</p><button class="primary">Projekt erstellen</button></form>
+<form id="githubForm" hidden><label>Repository suchen<input id="repoSearch" type="search" placeholder="owner/repository"></label><label>Repository<select id="repoList" required></select></label><p id="repoCount"></p><button id="importSubmit" class="primary">Importieren</button></form>
 <p id="warning" role="alert"></p></dialog>
 <div id="notice" role="alert" hidden></div><script src="/marked.umd.js"></script><script src="/purify.min.js"></script><script src="/highlight.min.js"></script><script type="module" src="/ui.js"></script></body></html>

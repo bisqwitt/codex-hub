@@ -15,15 +15,16 @@ if(compact){
    drawer.close();
    if(compact.matches)drawer.append(sidebar,tools);
    else{
-     sidebar.hidden=tools.hidden=false;
+     sidebar.hidden=false;tools.hidden=true;
      $('app').prepend(sidebar);
-     $('openTools').after(tools);
+     drawer.append(tools);
    }
  }
  function openDrawer(nav){
-   sidebar.hidden=!nav;
+   sidebar.hidden=compact.matches&&!nav;
    tools.hidden=nav;
-   $('drawerTitle').textContent=nav?'Codex Hub':'Projektaktionen';
+   $('drawerTitle').textContent=nav?'Navigation':'Projektaktionen';
+   drawer.className=nav?'navigation-drawer':'actions-drawer';
    drawer.showModal();
  }
  $('openNav').onclick=()=>openDrawer(true);
@@ -38,6 +39,7 @@ if(compact){
 const busy=j=>['running','queued'].includes(j.status);
 const labels={running:'Läuft',queued:'Wartet',done:'Fertig',error:'Fehler',cancelled:'Gestoppt'};
 let current='',currentThread='',activeFolder='',state,timeout,version=0,last='',poll,repoChoices=[],pushPending=false;
+let view='chat',sending=false,projectsSignature='',apiJobsSignature='';
 let folderDialog=null,moveDialog=null,sidebarSignature='';
 let usagePage=0,usageVersion=0,usageSignature='';
 const collapsed=new Set();
@@ -79,10 +81,15 @@ function show(title,text){
  $('copy').hidden=$('output').hidden=text===undefined;
  $('output').textContent=text||'';$('modal').showModal();
 }
+function setView(next){
+ view=next;
+ $('chat').hidden=next!=='chat';$('api').hidden=next!=='api';$('projectView').hidden=next!=='projects';
+ $('chatHeader').hidden=$('chatActions').hidden=next!=='chat';
+ $('pageTitle').hidden=next==='chat';$('pageTitle').textContent=next==='projects'?'Projekte':next==='api'?'API & Nutzung':'';
+ for(const [id,tab] of [['chatNav','chat'],['projectNav','projects'],['keys','api']])$(id).className='nav-link'+(next===tab?' active':'');
+}
 function resetChat(keys=false){
- last='';
- $('api').hidden=!keys;$('chat').hidden=keys;
- $('mode').value='read';$('prompt').value='';
+ last='';setView(keys?'api':'chat');$('prompt').value='';
 }
 function startConversation(folderId='',projectId){
  current=currentThread='';activeFolder=folderId;
@@ -93,7 +100,7 @@ function startConversation(folderId='',projectId){
 }
 function select(id='',keys=false){
  if(keys){
-   current=currentThread=activeFolder='';resetChat(true);
+   setView('api');
    return refresh();
  }
  if(!id)return startConversation();
@@ -107,27 +114,47 @@ function select(id='',keys=false){
  return refresh();
 }
 function renderSidebar(s){
- const apiJobs=s.jobs.filter(j=>j.kind!=='chat');
- const signature=JSON.stringify([folders(s),threads(s),apiJobs,activeFolder,current,currentThread,[...collapsed]]);
+ const query=($('conversationSearch').value||'').trim().toLowerCase();
+ const matches=j=>!query||j.title.toLowerCase().includes(query)||(folderById(j.folder_id,s)?.name||'').toLowerCase().includes(query);
+ const signature=JSON.stringify([folders(s),threads(s),activeFolder,current,currentThread,[...collapsed],query]);
  if(sidebarSignature===signature)return;
  sidebarSignature=signature;
  const threadRow=j=>'<div class="tree-row thread-row"><button class="thread-title'+(currentThread===j.thread?' active':'')+'" data-thread="'+j.id+'">'+(busy(j)?'<span class="activity-dot" aria-label="Läuft"></span>':'')+esc(j.title)+'</button><button type="button" class="tree-icon" data-move="'+j.thread+'" title="Gespräch verschieben" aria-label="Gespräch verschieben">⋯</button></div>';
  let html='';
- if(folders(s).length){
-   html+='<div class="nav-label">PROJEKTE</div>';
-   for(const f of folders(s)){
-     const closed=collapsed.has(f.id);
+ const shownFolders=folders(s).filter(f=>!query||f.name.toLowerCase().includes(query)||threads(s).some(j=>j.folder_id===f.id&&matches(j)));
+ if(shownFolders.length){
+   html+='<div class="nav-label">ORDNER</div>';
+   for(const f of shownFolders){
+     const closed=!query&&collapsed.has(f.id);
      html+='<section class="folder-group"><div class="tree-row folder-row'+(activeFolder===f.id&&!currentThread?' active':'')+'"><button class="tree-icon" data-toggle="'+f.id+'" aria-expanded="'+(!closed)+'" aria-label="Ordner auf- oder zuklappen">'+(closed?'▸':'▾')+'</button><button class="folder-title" data-folder="'+f.id+'"><span class="folder-glyph" aria-hidden="true">▰</span>'+esc(f.name)+'</button><button class="tree-icon" data-edit="'+f.id+'" aria-label="Ordner bearbeiten" title="Ordner bearbeiten">⋯</button></div>';
      if(!closed){
-       html+='<div class="folder-children">'+threads(s).filter(j=>j.folder_id===f.id).map(threadRow).join('')+'<button class="folder-new" data-folder="'+f.id+'">+ Neues Gespräch</button></div>';
+       html+='<div class="folder-children">'+threads(s).filter(j=>j.folder_id===f.id&&matches(j)).map(threadRow).join('')+(!query?'<button class="folder-new" data-folder="'+f.id+'">+ Neues Gespräch</button>':'')+'</div>';
      }
      html+='</section>';
    }
  }
- const unfiled=threads(s).filter(j=>!j.folder_id);
- if(unfiled.length)html+='<div class="nav-label">GESPRÄCHE</div>'+unfiled.map(threadRow).join('');
- if(apiJobs.length)html+='<div class="nav-label">API-AUFTRÄGE</div>'+apiJobs.map(j=>'<button data-job="'+j.id+'" class="'+(j.id===current?'active':'')+'">'+(busy(j)?'• ':'')+esc(j.title)+'</button>').join('');
+ const unfiled=threads(s).filter(j=>!j.folder_id&&matches(j));
+ if(unfiled.length)html+='<div class="nav-label">VERLAUF</div>'+unfiled.map(threadRow).join('');
+ if(!html&&query)html='<p class="nav-empty">Keine passenden Gespräche.</p>';
  $('recent').innerHTML=html;
+}
+function renderProjectList(s){
+ const query=($('projectSearch').value||'').trim().toLowerCase();
+ const signature=JSON.stringify([s.projects,query,s.giteaEnabled,s.githubEnabled,s.gitBusy]);
+ if(signature===projectsSignature)return;projectsSignature=signature;
+ $('importGitProject').hidden=!s.giteaEnabled;$('importGithubProject').hidden=!s.githubEnabled;
+ $('newProject').disabled=$('importGitProject').disabled=$('importGithubProject').disabled=!!s.gitBusy;
+ const list=s.projects.filter(p=>(p.name+' '+(p.repo||'')).toLowerCase().includes(query));
+ $('projectList').innerHTML=list.map(p=>{
+   const provider=p.provider==='gitea'?'Bisqwitt Git':p.repo?'GitHub':'Lokaler Ordner';
+   const repo=p.repo||p.folder||'';
+   return '<button type="button" class="project-card" data-project="'+p.id+'"><span class="project-icon" aria-hidden="true">'+(p.repo?'⌘':'▤')+'</span><span class="project-card-body"><strong>'+esc(p.name)+'</strong><small>'+esc(repo)+'</small><span class="project-card-meta">'+esc(provider)+(p.branch?' · '+esc(p.branch):'')+'</span></span><span class="card-arrow" aria-hidden="true">→</span></button>';
+ }).join('')||'<div class="empty-panel">'+(query?'Keine passenden Projekte.':'Erstelle ein Projekt oder importiere ein Repository.')+'</div>';
+}
+function renderApiJobs(s){
+ const jobs=s.jobs.filter(j=>j.kind!=='chat'),signature=JSON.stringify(jobs);
+ if(signature===apiJobsSignature)return;apiJobsSignature=signature;
+ $('apiJobs').innerHTML=jobs.map(j=>'<button class="api-job" data-job="'+j.id+'"><span><b>'+esc(j.title)+'</b><small>'+esc(new Date(j.created).toLocaleString('de-CH'))+'</small></span><span class="job-state '+(busy(j)?'running':'')+'">'+esc(labels[j.status]||j.status)+'</span></button>').join('')||'<p class="subtle">Noch keine API-Aufträge.</p>';
 }
 async function refresh(){
  const v=++version;
@@ -155,12 +182,16 @@ async function refresh(){
  $('folderContext').hidden=!folder;
  $('folderContext').textContent=folder?.name||'';
  renderSidebar(s);
+ renderProjectList(s);renderApiJobs(s);
+ $('tokenCount').textContent=s.tokens.length+' aktiv';
  $('tokens').innerHTML=s.tokens.map(t=>'<div class="row"><button class="right" data-id="'+t.id+'">Widerrufen</button><b>'+esc(t.label)+'</b><br>'+ (t.scope==='tests'?'Testvorschläge':'Textanfragen')+' · '+new Date(t.created).toLocaleDateString('de-CH')+'</div>').join('');
  if(!$('api').hidden)await refreshUsage();
  if(v!==version)return;
+ if(view!=='chat')return;
  const project=s.projects.find(p=>p.id===$('projects').value);
  const feed=$('feed');
- $('composer').hidden=!project||!!job&&(job.kind!=='chat'||busy(job));
+ $('composer').hidden=!project||!!job&&job.kind!=='chat';
+ $('composerHint').hidden=$('composer').hidden;
  const gitLocked=s.gitBusy||s.jobs.some(busy);
  const linked=!!(project?.repo&&(project.provider==='gitea'?s.giteaEnabled:s.githubEnabled));
  $('giteaImport').hidden=!s.giteaEnabled||!!folder?.project_id;
@@ -175,13 +206,12 @@ async function refresh(){
    $(id).hidden=!linked;$(id).disabled=!!gitLocked||(id==='githubPush'&&pushPending);
  }
  $('diff').disabled=!project||!!(linked&&gitLocked);
- $('composer').querySelector?.('button')&&($('composer').querySelector('button').disabled=!!s.gitBusy);
+ $('composerStatus').textContent=job&&busy(job)?'Codex arbeitet …':s.gitBusy?'Git-Aktion läuft …':'';
+ $('composer').querySelector?.('button')&&($('composer').querySelector('button').disabled=!!(s.gitBusy||sending||job&&busy(job)));
  const signature=JSON.stringify([folder,project,job]);
  if(last===signature)return;
  if(!job){
-   feed.innerHTML=folder
-     ?'<h1>'+esc(folder.name)+'</h1>'+(project?'<p class="workspace-line">'+esc(project.repo||project.name)+'</p><p>Beginne ein neues Gespräch in diesem Projekt.</p>':'<p>Verbinde ein Repository oder wähle beim Bearbeiten des Ordners ein bestehendes Arbeitsprojekt aus.</p>')
-     :project?'<small>ARBEITSBEREICH</small><h1>'+esc(project.name)+'</h1><pre>'+esc(project.folder)+'</pre><p>Stelle eine Frage zum Code. Wähle „Projekt bearbeiten“, wenn Codex Dateien ändern und Tests ausführen soll.</p>':'<h1>Dein erstes Projekt</h1><p>Erstelle einen Ordner oder importiere ein GitHub-Repository.</p>';
+   feed.innerHTML='<div class="welcome"><span class="welcome-mark" aria-hidden="true">⌘</span><h1>'+esc(folder?.name||project?.name||'Dein Arbeitsbereich')+'</h1>'+(project?'<p>Was möchtest du umsetzen?</p><span class="welcome-repo">'+esc(project.repo||project.folder)+'</span><div class="welcome-actions"><button data-action="diff">Änderungen ansehen</button><button data-action="projects">Projekt wechseln</button></div>':'<p>Erstelle ein Projekt oder verbinde ein vorhandenes Repository.</p><div class="welcome-actions"><button class="primary" data-action="add">Projekt erstellen</button><button data-action="projects">Projekte ansehen</button></div>')+'</div>';
  }else{
    const result=job.kind==='chat'?await api('/thread/'+job.thread):{jobs:[await api('/job/'+job.id)],total:1};
    if(v!==version)return;
@@ -317,10 +347,11 @@ function renderAnswer(container,value){
  container.append(copyButton(source));
 }
 function turn(j){
- const info=[new Date(j.created).toLocaleString('de-CH'),j.kind==='chat'?(j.mode==='write'?'Projekt bearbeiten':'Nur lesen'):'API · '+j.kind,j.model].filter(Boolean);
- return '<section class="turn"><div class="question">'+esc(j.title)+'</div><small>'+esc(info.join(' · '))+'</small>'+
-   '<div class="author"><b>Codex</b> '+(j.status==='done'?'':esc(labels[j.status]+' · '+j.detail))+
-   (busy(j)?' <button data-id="'+j.id+'">Stoppen</button>':'')+'</div><div class="answer"></div></section>';
+ const info=[new Date(j.created).toLocaleString('de-CH'),j.kind!=='chat'?'API · '+j.kind:'',j.model].filter(Boolean);
+ const progress=j.status==='done'?'':'<span class="job-state '+(busy(j)?'running':j.status==='error'?'failed':'')+'">'+esc(labels[j.status]||j.status)+'</span>';
+ return '<section class="turn"><div class="user-message"><div class="question">'+esc(j.title)+'</div><small>'+esc(info.join(' · '))+'</small></div>'+
+   '<div class="assistant-message"><div class="author"><span class="assistant-avatar" aria-hidden="true">⌘</span><b>Codex</b>'+progress+
+   (busy(j)?' <button class="stop-button" data-id="'+j.id+'">Stoppen</button>':'')+'</div>'+(j.status!=='done'&&j.detail?'<p class="job-detail">'+esc(j.detail)+'</p>':'')+'<div class="answer"></div></div></section>';
 }
 
 const number=n=>n==null?'–':Number(n).toLocaleString('de-CH');
@@ -385,6 +416,13 @@ async function status(){
 bind('login',async()=>{const {session}=await api('/login',{code:$('code').value});sessionStorage.setItem('hub',session);$('code').value='';await refresh();status()});
 bind('logout',async()=>{await api('/logout',{});if(sso){location.replace('https://bisqwitt.dev/');return}sessionStorage.removeItem('hub');location.reload()});
 bind('status',status);bind('fresh',()=>select());bind('keys',()=>select('',true));
+bind('chatNav',()=>{setView('chat');return refresh()});
+bind('projectNav',()=>{setView('projects');return refresh()});
+$('conversationSearch').oninput=()=>{if(state)renderSidebar(state)};
+$('projectSearch').oninput=()=>{if(state)renderProjectList(state)};
+bind('projectList',e=>{const id=(e.target.closest?.('button')||e.target).dataset.project;if(id)return startConversation('',id)});
+bind('apiJobs',e=>{const id=(e.target.closest?.('button')||e.target).dataset.job;if(id)return select(id)});
+for(const [id,target] of [['newProject','add'],['importGitProject','giteaImport'],['importGithubProject','githubImport']])bind(id,e=>{current=currentThread=activeFolder='';return $(target).onclick(e)});
 $('projects').onchange=()=>startConversation(activeFolder,$('projects').value).catch(e=>message(e.message));
 function showFolderForm(folder=null){
  show(folder?'Projektordner bearbeiten':'Neuer Projektordner','');
@@ -564,12 +602,18 @@ bind('githubDeployment',async()=>{
    'Commit: '+result.sha+'\n\n'+(result.reported.length?result.reported.map(row=>row.name+': '+row.state).join('\n'):'Noch kein Build- oder Deployment-Status. Prüfe das Deployment direkt in Railway.'));
 });
 bind('composer',async()=>{
- const {id,thread}=await api('/chat',{project:$('projects').value,prompt:$('prompt').value,model:selectedModel()||undefined,write:$('mode').value==='write',thread:currentThread||undefined,folder:activeFolder||null});
- current=id;currentThread=thread||id;$('prompt').value='';await refresh();
+ if(sending||state?.gitBusy||currentJob()&&busy(currentJob()))return;
+ sending=true;const button=$('composer').querySelector?.('button');if(button)button.disabled=true;
+ try{
+   const {id,thread}=await api('/chat',{project:$('projects').value,prompt:$('prompt').value,model:selectedModel()||undefined,write:true,thread:currentThread||undefined,folder:activeFolder||null});
+   current=id;currentThread=thread||id;$('prompt').value='';await refresh();
+ }finally{sending=false;if(button)button.disabled=!!(state?.gitBusy||currentJob()&&busy(currentJob()))}
 });
 $('feed').onclick=async e=>{
- if(!e.target.dataset.id)return;
- try{await api('/cancel',{id:e.target.dataset.id});await refresh()}
+ const data=(e.target.closest?.('button')||e.target).dataset;
+ if(data.action){const target={projects:'projectNav',add:'add',diff:'diff'}[data.action];if(target)return $(target).onclick(e)}
+ if(!data.id)return;
+ try{await api('/cancel',{id:data.id});await refresh()}
  catch(error){message(error.message)}
 };
 bind('issue',async()=>{
