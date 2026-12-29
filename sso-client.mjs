@@ -36,6 +36,12 @@ export function createSsoClient({hubHost,check,secret,fetchAuth=fetch,clock=Date
     const data=await call('/sso/session',{grant,...(route?{visit:{route,agent:String(req.headers['user-agent']||'').slice(0,512),country:req.headers['cf-ipcountry'],region:req.headers['cf-region'],city:req.headers['cf-ipcity']}}:{})});
     return data.authenticated===true;
   }
+  async function owner(req){
+    const grant=getCookie(req,hubCookie);
+    if(!grant)return false;
+    const data=await call('/sso/session',{grant,includeOwner:true});
+    return data.authenticated===true&&data.owner===true;
+  }
   function start(res){
     const verifier=fresh(),state=digest(verifier);
     cookie(res,stateCookie,verifier,300);
@@ -62,5 +68,5 @@ export function createSsoClient({hubHost,check,secret,fetchAuth=fetch,clock=Date
     if(grant)await call('/sso/revoke',{grant});
     cookie(res,hubCookie,'',0);cookie(res,stateCookie,'',0);
   }
-  return {navigation,authenticated,logout};
+  return {navigation,authenticated,owner,logout};
 }

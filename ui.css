@@ -172,3 +172,5 @@ footer button{margin-left:auto;border-radius:50%;width:36px;height:36px;padding:
 .usage-pagination{display:flex;justify-content:space-between;align-items:center;margin:12px 0;color:#aaa;font-size:13px}
 .usage-pagination button{font-size:12px;padding:6px 12px}
 @media(max-width:850px){.usage-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#macBuildsLink{display:block;color:#ddd;text-decoration:none;font-size:14px;padding:10px 14px;border-radius:10px}#macBuildsLink:hover{background:#252525}
+.mac-page{max-width:850px;margin:auto;padding:28px 20px;min-height:100vh}.mac-page .card{margin:18px 0}.mac-page a{color:#a4edcf}.mac-online{color:#a4edcf}.mac-page #error{color:#ff928a}.mac-page pre{user-select:all}

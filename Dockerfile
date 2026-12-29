@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git gosu ca-cer
 WORKDIR /app
 COPY package.json *.mjs ui.js ui.css index.html ./
 COPY vendor ./vendor
-COPY diagram.html diagram.js ./
+COPY diagram.html diagram.js mac-builds.html mac-builds.js ./
 COPY checks ./checks
 RUN node --test checks/*.test.mjs
 COPY start.sh /app/start.sh

@@ -149,3 +149,61 @@ Die Aufzeichnung beginnt mit dieser Version. Sie liegt in der bestehenden SQLite
 Bei Railway mit separater Sandbox muss zusätzlich zur Hub-Version der Worker in der bestehenden VM aktualisiert werden: `node provision-sandbox.mjs --resume <Sandbox-ID>` (wie oben mit einem temporären Railway Project-Token). Ohne aktualisierten Worker bleiben die Tokenzahlen unbekannt. Es wird keine neue Sandbox erstellt.
 
 API-Aufträge (`ask` und `tests`, einschliesslich /api/generate und /v1/jobs) verwenden fest GPT-6.2 Sol (`gpt-6.2-sol`) mit Reasoning Effort `medium`. API-Aufrufer können diese Einstellung nicht überschreiben. Die Modellauswahl im normalen Chat bleibt unabhängig.
+
+## Mac Build Worker (private iOS builds)
+
+The Mac worker connects outbound via HTTPS to Codex Hub. No inbound port or SSH
+is required. Only the owner of Bisqwitt Hub may manage Mac builds in SSO mode;
+deploy the matching Bisqwitt Hub owner-claim update first.
+Existing Railway Codex and Git tasks continue to run as before.
+
+1. On the Mac, install Node.js 22 or newer and Xcode; confirm
+   `node --version` and `xcodebuild -version`. Open Xcode once and complete its
+   initial setup. Keep the Mac awake and connected to the internet.
+2. In Codex Hub, open **Mac Builds**, create a worker token, and copy it privately.
+   On the Mac, open Terminal and run:
+
+   ```sh
+   umask 077
+   mkdir -p ~/.bisqwitt-mac-worker
+   cd ~/.bisqwitt-mac-worker
+   curl --fail --silent --show-error https://codex-hub.bisqwitt.dev/mac-worker.mjs -o mac-worker.mjs
+   read -rs 'WORKER_TOKEN?Worker token: '; echo
+   printf '%s\n' "$WORKER_TOKEN" > token
+   unset WORKER_TOKEN
+   ```
+
+   The read command assumes macOS's default zsh. Never paste the token into a
+   chat, command argument, or Git repository.
+
+3. Create a test config first:
+
+   ```sh
+   cat > config.json <<'JSON'
+   {"projects":[{"id":"test","name":"Mac connection test","directory":"/tmp","commands":[["/usr/bin/sw_vers"]]}]}
+   JSON
+   node mac-worker.mjs
+   ```
+
+   In the Hub, check that the worker is online and start the connection test.
+   Leave the process running for now. Stop it with Ctrl+C before editing the config.
+4. Configure a real project using its local absolute Git clone directory and
+   locally approved executables in the commands array. For example, use
+   `["/usr/bin/git","pull","--ff-only"]` followed by an absolute path to a
+   locally reviewed build/distribution script. The Hub never sends shell commands,
+   paths or arguments to the Mac. Do not use sudo or grant full disk access.
+5. For native iOS, register your iPhone UDID in the Apple Developer portal,
+   configure the correct signing team and bundle ID in Xcode, and manually
+   verify an archive/export as an Ad Hoc / Release Testing signed IPA once.
+   Save Xcode's generated ExportOptions.plist and use it in the local script
+   (`xcodebuild archive`, then `xcodebuild -exportArchive`). Configure a private
+   distribution route, e.g. Firebase App Distribution using a dedicated
+   service account credential stored outside the project.
+   Verify installation on your phone before automating it.
+
+The first version supports explicit manual build requests. Automatic Git-push
+triggers, automatic startup and live terminal/development on the Mac are not
+included yet. Build output stays on the Mac; the Hub shows status and step number.
+The worker stops accepting new requests when disconnected; an already started
+local process may continue. If a connection is lost, inspect the Mac before
+starting another build. Token rotation revokes the preceding worker token.

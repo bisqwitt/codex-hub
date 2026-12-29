@@ -12,6 +12,7 @@ import {createSandboxWorker} from './sandbox-client.mjs';
 import {createGitHubClient} from './github-api.mjs';
 import {repositoryName,repositoryFolder} from './github-shared.mjs';
 import {createApiUsage} from './api-usage.mjs';
+import {createMacBuilds} from './mac-builds.mjs';
 
 const random=(n=32)=>randomBytes(n).toString('hex');
 const hash=s=>createHash('sha256').update(s).digest('hex');
@@ -21,6 +22,7 @@ for(const file of ['marked.umd.js','highlight.min.js','purify.min.js','mermaid.m
   pages['/'+file]=['vendor/'+file,file.endsWith('.css')?'text/css':'text/javascript'];
 pages['/diagram.html']=['diagram.html','text/html'];
 pages['/diagram.js']=['diagram.js','text/javascript'];
+for(const file of ['mac-builds.html','mac-builds.js','mac-worker.mjs'])pages['/'+file]=[file,file.endsWith('.html')?'text/html':'text/javascript'];
 const now=()=>Date.now();
 async function read(req){
   check(req.headers['content-type']?.split(';')[0]==='application/json','JSON erwartet.',415);
@@ -57,6 +59,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
     CREATE INDEX IF NOT EXISTS conversation_job_idx ON jobs(owner,kind,thread,created);
     UPDATE jobs SET status='error',detail='Server neu gestartet' WHERE status IN ('queued','running');`);
   const usage=createApiUsage(db);
+  const mac=createMacBuilds(db);
   const one=(sql,...args)=>db.prepare(sql).get(...args);
   const all=(sql,...args)=>db.prepare(sql).all(...args);
   const run=(sql,...args)=>db.prepare(sql).run(...args);
@@ -186,6 +189,15 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         const contents=fs.readFileSync(new URL(file,import.meta.url));
         return res.end(sso&&url==='/'?contents.toString('utf8').replace('<body>','<body data-sso="true">'):contents);
       }
+      if(url.startsWith('/mac-worker/')){
+        mac.authenticate(req.headers.authorization);
+        check(post,'Methode nicht erlaubt.',405);
+        const body=await read(req);
+        mac.authenticate(req.headers.authorization);
+        if(url==='/mac-worker/poll')return reply(mac.poll(body));
+        if(url==='/mac-worker/report')return reply(mac.report(body));
+        check(false,'Unbekannter Pfad.',404);
+      }
       if(url.startsWith('/v1/')||url==='/api/generate'){
         const token=req.headers.authorization?.match(/^Bearer (cx_[a-f0-9]{64})$/)?.[1];
         const key=token&&one('SELECT id,label,scope FROM tokens WHERE hash=?',hash(token));
@@ -231,6 +243,10 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         return reply({session:s});
       }
       if(!sso)check(sessions.get(sid)>now(),'Anmeldung erforderlich.',401);
+      if(url.startsWith('/mac-builds/')&&sso)check(await sso.owner(req),'Nur der Bisqwitt-Owner darf Mac Builds verwalten.',403);
+      if(!post&&url==='/mac-builds/state')return reply(mac.state());
+      if(post&&url==='/mac-builds/pair'){await read(req);return reply(mac.pair(),201)}
+      if(post&&url==='/mac-builds/start'){const b=await read(req);return reply(mac.enqueue(b.project),202)}
       if(!post&&(url==='/api-usage'||url.startsWith('/api-usage?')))
         return reply(usage.report(new URL(url,'http://localhost').searchParams));
       if(!post&&url==='/state')return reply({
