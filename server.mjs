@@ -286,6 +286,14 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
       if(!sso)check(sessions.get(sid)>now(),'Anmeldung erforderlich.',401);
       if(url.startsWith('/mac-builds/')&&sso)check(await sso.owner(req),'Nur der Bisqwitt-Owner darf Mac Builds verwalten.',403);
       if(!post&&url==='/mac-builds/state')return reply({...mac.state(),distributionEnabled:!!macDeploy,gitEnabled:!!(gitea&&giteaWebhookSecret),gitProjects:all("SELECT project_id,full_name,branch FROM repositories WHERE provider='gitea'")});
+      if(post&&url==='/mac-builds/setup'){
+        const b=await read(req);check(gitea&&giteaWebhookSecret&&macDeploy,'Git/IPA-Verteilung nicht konfiguriert.',503);
+        check(b.confirm===true,'Ausfuehrung des Repository-Codes bestaetigen.',400);
+        const p=githubProject(b.project);check(p.provider==='gitea','Bisqwitt Git Projekt erforderlich.');
+        mac.validateSetup(p.full_name,p.branch,b.scheme,b.container);
+        await gitea.ensureHook(p.full_name,giteaWebhookSecret);
+        return reply(mac.enqueueSetup(p.full_name,p.branch,b.scheme,b.container),202);
+      }
       if(post&&url==='/mac-builds/link'){const b=await read(req);check(gitea&&giteaWebhookSecret,'Bisqwitt Git Webhook nicht konfiguriert.',503);const p=githubProject(b.project);check(p.provider==='gitea','Bisqwitt Git Projekt erforderlich.');mac.validateLink(p.full_name,p.branch,b.macProject);await gitea.ensureHook(p.full_name,giteaWebhookSecret);return reply(mac.link(p.full_name,p.branch,b.macProject));}
       if(post&&url==='/mac-builds/unlink'){const b=await read(req);return reply(mac.unlink(b.macProject));}
       if(post&&url==='/mac-builds/pair'){await read(req);return reply(mac.pair(),201)}
