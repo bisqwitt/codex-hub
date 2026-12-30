@@ -32,6 +32,16 @@ async function read(req){
   check(false,'Ungültige Anfrage.');
 }
 
+// Only the current message can request a pull. Never interpret history or repository text.
+export function afterPull(prompt){
+  const command=/^(?:bitte[ \t]+)?(?:(?:zuerst|erstmal|als erstes)[ \t]+)?(?:\/pull|git pull|pull(?:e)?|mach(?:e)? (?:einen )?git pull)(?:[ \t]+(?:zuerst|erstmal|als erstes|first))?(?:,?[ \t]+damit du auf dem (?:aktuellsten|neuesten) stand bist)?(?:[ \t]*[.!,:;\n]+[ \t]*|[ \t]+(?=(?:und |dann |danach |and )\b)|[ \t]*$)/i;
+  const match=command.exec(prompt.trim());
+  if(!match)return null;
+  const rest=prompt.trim().slice(match[0].length).trim();
+  if(/^(?:(?:und|aber|and|but)\s+)?(?:nicht|kein|nur wenn|erst wenn|not|only if)\b/i.test(rest))return null;
+  return rest.replace(/^(?:und dann|und|dann|danach|and then|and)\s+/i,'');
+}
+
 export const publicHost='codex-hub.bisqwitt.dev';
 export function createHub({directory,passcode,worker=execute,workspace=null,remoteWorkspace=false,ssoSecret=null,ssoFetch=fetch,ssoClock=Date.now,githubToken=null,githubFetch=fetch,buildToken=null,buildFetch=fetch,giteaToken=null,giteaFetch=fetch}){
   const lobby='https://bisqwitt.dev';
@@ -130,8 +140,34 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
       check(false,String(error.message).startsWith('GitHub ')?error.message:'GitHub Vorgang fehlgeschlagen.',502);
     }finally{gitBusy=false}
   }
-  function gitTask(p,kind,extra={}){
-    return worker({kind,repo:p.full_name,branch:p.branch,...(p.provider==='gitea'?{provider:'gitea',gitUsername:'bisqwitt'}:{}),...extra},AbortSignal.timeout(180000),()=>{});
+  function gitTask(p,kind,extra={},signal=AbortSignal.timeout(180000)){
+    return worker({kind,repo:p.full_name,branch:p.branch,...(p.provider==='gitea'?{provider:'gitea',gitUsername:'bisqwitt'}:{}),...extra},signal,()=>{});
+  }
+  async function runJob(task,signal,update){
+    const rest=task.kind==='chat'?afterPull(task.input):null;
+    if(rest===null)return worker(task,signal,update);
+    // pump already owns the queue lock, so manual Git actions cannot overlap this pair.
+    let p;
+    try{p=githubProject(task.project)}catch{throw Error('Codex Hub: Dieses Projekt ist nicht mit Git verbunden. Bitte zuerst das Repository importieren.')}
+    const token=p.provider==='gitea'?giteaToken:githubToken;
+    if(!token||p.folder!==task.directory)throw Error('Codex Hub: Git-Verbindung für dieses Projekt prüfen.');
+    update('Git-Pull läuft …');
+    let result;
+    try{
+      result=await gitTask(p,'github-pull',{githubToken:token},AbortSignal.any([signal,AbortSignal.timeout(180000)]));
+    }catch(e){
+      if(e.message?.includes('ungesicherte Aenderungen'))throw Error('Codex Hub: Pull gestoppt. Bitte lokale Änderungen zuerst sichern.');
+      if(e.message?.includes('Arbeitsbranch'))throw Error('Codex Hub: Pull gestoppt. Der aktive Branch stimmt nicht mit dem importierten Branch überein.');
+      throw Error('Codex Hub: Pull fehlgeschlagen. Prüfe Git-Zugriff und Branch-Verlauf. Nur Fast-Forward ist möglich.');
+    }
+    signal.throwIfAborted();
+    if(result?.branch!==p.branch||!/^[a-f0-9]{40,64}$/.test(result.head)||result.dirty||result.behind)
+      throw Error('Codex Hub: Projektstand nach dem Pull konnte nicht bestätigt werden.');
+    const summary='Git-Pull erfolgreich · '+p.full_name+' · '+p.branch+' · '+result.head.slice(0,9);
+    if(!rest)return summary;
+    update(summary);
+    const answer=await worker({...task,input:summary+'\nDer Hub hat den Pull bereits ausgeführt. Führe keinen weiteren Pull aus. Folgeauftrag:\n'+rest},signal,update);
+    return summary+'\n\n'+answer;
   }
   async function pump(){
     if(running||closing||!queue.length)return;
@@ -144,7 +180,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
     const timeout=setTimeout(()=>controller.abort(),task.kind==='chat'?1800000:180000);
     run("UPDATE jobs SET status='running',detail='Anmeldung prüfen' WHERE id=?",id);
     try{
-      const result=await worker(task,controller.signal,update);
+      const result=await runJob(task,controller.signal,update);
       controller.signal.throwIfAborted();
       run("UPDATE jobs SET status='done',answer=?,detail='' WHERE id=?",JSON.stringify(result),id);
       job.resolve(result);
