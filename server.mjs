@@ -32,7 +32,9 @@ async function read(req){
   check(false,'Ungültige Anfrage.');
 }
 
-// Only the current message can request a pull. Never interpret history or repository text.
+// Resolve explicit retries only against user messages in this project and thread.
+const retryPull=/^(?:bitte\s+)?(?:(?:versuch(?:e)?|probier(?:e)?)(?:\s+es)?(?:\s+jetzt)?\s+)?(?:noch\s*mal(?:s)?|erneut|wiederholen|try again|retry)[.!]*$/i;
+
 export function afterPull(prompt){
   const command=/^(?:bitte[ \t]+)?(?:(?:zuerst|erstmal|als erstes)[ \t]+)?(?:\/pull|git pull|pull(?:e)?|mach(?:e)? (?:einen )?git pull)(?:[ \t]+(?:zuerst|erstmal|als erstes|first))?(?:,?[ \t]+damit du auf dem (?:aktuellsten|neuesten) stand bist)?(?:[ \t]*[.!,:;\n]+[ \t]*|[ \t]+(?=(?:und |dann |danach |and )\b)|[ \t]*$)/i;
   const match=command.exec(prompt.trim());
@@ -501,9 +503,16 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         targetFolder=getFolder(b.folder);
         check(targetFolder.project_id===p.id,'Verbinde zuerst das richtige Arbeitsprojekt mit diesem Ordner.',409);
       }
-      const input=clean(b.prompt,30000);
+      const prompt=clean(b.prompt,30000);
+      let input=prompt;
+      if(b.thread&&retryPull.test(prompt.trim())){
+        const recent=all("SELECT title,status FROM jobs WHERE owner='browser' AND kind='chat' AND thread=? AND project=? ORDER BY created DESC,rowid DESC LIMIT 10",b.thread,p.id);
+        const previous=recent.find(row=>!retryPull.test(row.title.trim()));
+        // Never repeat a completed editing task or infer a command from an assistant reply.
+        if(previous&&afterPull(previous.title)==='')input='/pull';
+      }
       check(b.model==null||validModel(b.model),'Ungültiges Modell.');
-      const job=enqueue('browser',{kind:'chat',model:b.model,project:p.id,directory:p.folder,write:true,input,history},input,b.thread);
+      const job=enqueue('browser',{kind:'chat',model:b.model,project:p.id,directory:p.folder,write:true,input,history},prompt,b.thread);
       if(targetFolder)run('INSERT INTO conversation_folder_threads(thread,folder_id) VALUES(?,?)',job.id,targetFolder.id);
       reply({id:job.id,thread:b.thread||job.id},202);
     }catch(e){reply({error:e.status?e.message:'Vorgang fehlgeschlagen. Bitte Codex CLI und Projektpfad prüfen.'},e.status||500)}

@@ -46,14 +46,25 @@ test('Hub creates and connects a Gitea project, leaves builds to the lobby',asyn
   const p=await api('/gitea/create',{name:'mise'});assert.equal(p.status,201,JSON.stringify(p));
   assert.equal((await api('/state')).projects[0].provider,'gitea');
   assert.ok(!calls.some(c=>c.url.endsWith('/hooks')));
-  async function chat(prompt){
-    const job=await api('/chat',{project:p.id,prompt});
+  async function chat(prompt,thread){
+    const job=await api('/chat',{project:p.id,prompt,thread});
     assert.equal(job.status,202);
     return api('/job/'+job.id);
   }
   const sync=await chat('pulle als erstes damit du auf dem aktuellsten stand bist');
   assert.match(sync.answer,/Git-Pull erfolgreich.*aaaaaaaaa/);
   assert.equal(tasks.at(-1).kind,'github-pull');
+  const retry=await chat('versuch jetzt nochmal',sync.thread);
+  assert.match(retry.answer,/Git-Pull erfolgreich/);
+  assert.equal(retry.title,'versuch jetzt nochmal');
+  assert.equal(tasks.at(-1).kind,'github-pull');
+  await chat('noch mal',sync.thread);
+  assert.equal(tasks.at(-1).kind,'github-pull');
+  await chat('versuch jetzt nochmal');
+  assert.equal(tasks.at(-1).kind,'chat');
+  await chat('Erkläre das Projekt',sync.thread);
+  await chat('versuch jetzt nochmal',sync.thread);
+  assert.equal(tasks.at(-1).kind,'chat');
   const combined=await chat('Bitte pulle zuerst und dann ändere das Design');
   assert.match(combined.answer,/Fertig/);
   assert.deepEqual(tasks.slice(-2).map(t=>t.kind),['github-pull','chat']);
