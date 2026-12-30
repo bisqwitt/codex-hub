@@ -54,7 +54,7 @@
   </section>
   <section id="projectView" class="workspace-page" hidden>
     <div class="page-heading"><div><h1>Projekte</h1><p>Deine Arbeitsprojekte und Git-Repositories.</p></div><button id="newProject" class="primary">＋ Projekt erstellen</button></div>
-    <div class="page-toolbar"><div class="search-field project-search"><span aria-hidden="true">⌕</span><input id="projectSearch" type="search" placeholder="Projekt suchen" aria-label="Projekt suchen"></div><button id="importGitProject" hidden>Bisqwitt Git importieren</button><button id="importGithubProject" hidden>GitHub importieren</button></div>
+    <div class="page-toolbar"><div class="search-field project-search"><span aria-hidden="true">⌕</span><input id="projectSearch" type="search" placeholder="Projekt suchen" aria-label="Projekt suchen"></div><button id="importGitProject" hidden>Git importieren</button><button id="importGithubProject" hidden>GitHub importieren</button></div>
     <div id="projectList" class="project-grid"></div>
   </section>
   <section id="api" class="workspace-page" hidden>
@@ -86,7 +86,7 @@
 <dialog id="drawer" aria-labelledby="drawerTitle"><div class="drawer-head"><strong id="drawerTitle"></strong><button id="dismiss" class="icon-button" aria-label="Schliessen">×</button></div>
   <div id="tools" hidden>
     <div class="menu-group"><span class="menu-label">Repository</span><button id="githubPull" hidden>Pull · synchronisieren</button><button id="diff">Änderungen ansehen</button><button id="githubDeployment" hidden>Build- / Deployment-Status</button></div>
-    <div class="menu-group"><span class="menu-label">Arbeitsprojekte</span><button id="add">＋ Neues Projekt</button><button id="giteaImport" hidden>Bisqwitt Git importieren</button><button id="githubImport" hidden>GitHub importieren</button></div>
+    <div class="menu-group"><span class="menu-label">Arbeitsprojekte</span><button id="add">＋ Neues Projekt</button><button id="giteaImport" hidden>Git importieren</button><button id="githubImport" hidden>GitHub importieren</button></div>
   </div>
 </dialog>
 <dialog id="modal"><div class="dialog-header"><h2 id="heading"></h2><button id="close" class="icon-button" aria-label="Schliessen">×</button></div>
@@ -103,7 +103,7 @@
 <form id="moveForm" hidden><label>Zielordner<select id="moveTarget"></select></label><p id="moveHint"></p><button class="primary">Verschieben</button></form>
 <form id="giteaCreateForm" hidden><label>Projekttyp<select id="giteaType"><option value="generic">Allgemein / Web / Backend</option><option value="ios">iOS-App (SwiftUI)</option></select></label>
 <div id="giteaIosFields" hidden><label>App-Name<input id="giteaAppName" maxlength="70" placeholder="Meine App"></label><label>Apple Team ID<input id="giteaTeamId" maxlength="10" autocomplete="off" placeholder="10 Zeichen"></label><p id="giteaIosHint"></p><p class="subtle">Die Team ID wird für weitere iOS-Projekte gespeichert.</p></div>
-<label>Repository-Name<input id="giteaName" required maxlength="100" pattern="[A-Za-z0-9][A-Za-z0-9_.-]*"></label><p id="giteaBundle" hidden></p><p id="giteaCreateHint">Erstellt ein privates Repository in Bisqwitt Git.</p><button class="primary">Projekt erstellen</button></form>
+<label>Repository-Name<input id="giteaName" required maxlength="100" pattern="[A-Za-z0-9][A-Za-z0-9_.-]*"></label><p id="giteaBundle" hidden></p><p id="giteaCreateHint">Erstellt ein privates Repository in Git.</p><button class="primary">Projekt erstellen</button></form>
 <form id="githubForm" hidden><label>Repository suchen<input id="repoSearch" type="search" placeholder="owner/repository"></label><label>Repository<select id="repoList" required></select></label><p id="repoCount"></p><button id="importSubmit" class="primary">Importieren</button></form>
 <p id="warning" role="alert"></p></dialog>
 <div id="notice" role="alert" hidden></div><script src="/marked.umd.js"></script><script src="/purify.min.js"></script><script src="/highlight.min.js"></script><script type="module" src="/ui.js"></script></body></html>

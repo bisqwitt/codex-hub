@@ -10,12 +10,10 @@ import {validPassword} from './password.mjs';
 import {createSsoClient} from './sso-client.mjs';
 import {createSandboxWorker} from './sandbox-client.mjs';
 import {createGitHubClient} from './github-api.mjs';
-import {createGiteaClient,pushEvent} from './gitea-api.mjs';
+import {createGiteaClient} from './gitea-api.mjs';
 import {appleTeamId,swiftUiTemplate} from './ios-template.mjs';
 import {repositoryName,repositoryFolder,providerRoot} from './github-shared.mjs';
 import {createApiUsage} from './api-usage.mjs';
-import {createMacBuilds} from './mac-builds.mjs';
-import {createMacDeploy} from './mac-deploy.mjs';
 
 const random=(n=32)=>randomBytes(n).toString('hex');
 const hash=s=>createHash('sha256').update(s).digest('hex');
@@ -25,7 +23,6 @@ for(const file of ['marked.umd.js','highlight.min.js','purify.min.js','mermaid.m
   pages['/'+file]=['vendor/'+file,file.endsWith('.css')?'text/css':'text/javascript'];
 pages['/diagram.html']=['diagram.html','text/html'];
 pages['/diagram.js']=['diagram.js','text/javascript'];
-for(const file of ['mac-builds.html','mac-builds.js','mac-worker.mjs'])pages['/'+file]=[file,file.endsWith('.html')?'text/html':'text/javascript'];
 const now=()=>Date.now();
 async function read(req){
   check(req.headers['content-type']?.split(';')[0]==='application/json','JSON erwartet.',415);
@@ -36,7 +33,18 @@ async function read(req){
 }
 
 export const publicHost='codex-hub.bisqwitt.dev';
-export function createHub({directory,passcode,worker=execute,workspace=null,remoteWorkspace=false,ssoSecret=null,ssoFetch=fetch,ssoClock=Date.now,githubToken=null,githubFetch=fetch,macDeployToken=null,macDeployFetch=fetch,giteaToken=null,giteaFetch=fetch,giteaWebhookSecret=null}){
+export function createHub({directory,passcode,worker=execute,workspace=null,remoteWorkspace=false,ssoSecret=null,ssoFetch=fetch,ssoClock=Date.now,githubToken=null,githubFetch=fetch,buildToken=null,buildFetch=fetch,giteaToken=null,giteaFetch=fetch}){
+  const lobby='https://bisqwitt.dev';
+  async function buildCall(action,body){
+    check(buildToken,'Build-Verbindung zur Lobby fehlt.',503);
+    const response=await buildFetch(lobby+'/internal/builds/'+action,{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(35000),
+      headers:{Authorization:'Bearer '+buildToken,'Content-Type':'application/json'},body:JSON.stringify(body)
+    });
+    const result=await response.json();
+    check(response.ok,result.error||'Build-Dienst nicht erreichbar.',502);
+    return result;
+  }
   const online=workspace!==null;
   if(ssoSecret&&!online)throw Error('SSO requires hosted mode.');
   if(githubToken&&!remoteWorkspace)throw Error('GitHub requires the remote Railway workspace.');
@@ -51,12 +59,6 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
   }
   check(validPassword(passcode),'Ein gueltiges Passwort mit 20 bis 256 Zeichen ist erforderlich.');
   fs.mkdirSync(directory,{recursive:true,mode:0o700});
-  if(gitea&&!giteaWebhookSecret){
-    const file=path.join(directory,'gitea-webhook-secret');
-    try{fs.writeFileSync(file,random(),{flag:'wx',mode:0o600})}catch(error){if(error.code!=='EEXIST')throw error}
-    giteaWebhookSecret=fs.readFileSync(file,'utf8').trim();
-    if(!/^[a-f0-9]{64}$/.test(giteaWebhookSecret))throw Error('Bisqwitt Git Webhook Secret ungueltig.');
-  }
   const db=new DatabaseSync(path.join(directory,'hub.sqlite'));
   db.exec(`CREATE TABLE IF NOT EXISTS tokens(id TEXT PRIMARY KEY,label TEXT,scope TEXT,hash TEXT UNIQUE,created INTEGER);
     CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT,folder TEXT UNIQUE);
@@ -69,8 +71,6 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
     CREATE INDEX IF NOT EXISTS conversation_job_idx ON jobs(owner,kind,thread,created);
     UPDATE jobs SET status='error',detail='Server neu gestartet' WHERE status IN ('queued','running');`);
   const usage=createApiUsage(db);
-  const mac=createMacBuilds(db);
-  const macDeploy=createMacDeploy({secret:macDeployToken,fetchApi:macDeployFetch});
   const one=(sql,...args)=>db.prepare(sql).get(...args);
   const all=(sql,...args)=>db.prepare(sql).all(...args);
   const run=(sql,...args)=>db.prepare(sql).run(...args);
@@ -192,11 +192,16 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
       }
       const url=req.url, post=req.method==='POST';
       check(post||req.method==='GET','Methode nicht erlaubt.',405);
-      if(post&&url==='/gitea/webhook'){
-        check(giteaWebhookSecret,'Webhook nicht konfiguriert.',503);
-        const parts=[];let size=0;for await(const chunk of req){size+=chunk.length;check(size<=2000000,'Webhook zu gross.',413);parts.push(chunk)}
-        const event=pushEvent(Buffer.concat(parts),req.headers['x-gitea-signature'],req.headers['x-gitea-event'],giteaWebhookSecret);
-        return reply(event?mac.enqueueAutomatic(event):{ignored:true});
+      if(!post&&['/mac-builds.html','/mac-worker.mjs'].includes(url)){
+        res.writeHead(302,{Location:lobby+(url==='/mac-worker.mjs'?url:'/builds')});
+        return res.end();
+      }
+      // Older Mac workers reject HTTP redirects. Keep their bearer-only transport working.
+      if(post&&['/mac-worker/poll','/mac-worker/report','/mac-worker/prepare-ipa','/mac-worker/confirm-ipa'].includes(url)){
+        check(req.headers.authorization?.startsWith('Bearer '),'Worker-Token erforderlich.',401);
+        const response=await buildFetch(lobby+url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(35000),
+          headers:{Authorization:req.headers.authorization,'Content-Type':'application/json'},body:JSON.stringify(await read(req))});
+        return reply(await response.json(),response.status);
       }
       if(sso&&await sso.navigation(req,res,url))return;
       if(!post&&Object.hasOwn(pages,url)){
@@ -208,39 +213,6 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         res.setHeader('Content-Type',type+'; charset=utf-8');
         const contents=fs.readFileSync(new URL(file,import.meta.url));
         return res.end(sso&&url==='/'?contents.toString('utf8').replace('<body>','<body data-sso="true">'):contents);
-      }
-      if(!post&&(url.startsWith('/mac-install/')||url.startsWith('/mac-manifest/'))){
-        check(macDeploy,'IPA-Verteilung nicht konfiguriert.',503);
-        const token=url.split('/').at(-1),id=macDeploy.verify(token),a=mac.artifact(id);
-        if(url.startsWith('/mac-install/')){
-          res.setHeader('Content-Type','text/html; charset=utf-8');
-          return res.end(macDeploy.page(token,a));
-        }
-        const manifest=await macDeploy.manifest(id,a);
-        res.setHeader('Content-Type','application/xml; charset=utf-8');
-        return res.end(manifest);
-      }
-      if(url.startsWith('/mac-worker/')){
-        mac.authenticate(req.headers.authorization);
-        check(post,'Methode nicht erlaubt.',405);
-        const body=await read(req);
-        mac.authenticate(req.headers.authorization);
-        if(url==='/mac-worker/poll')return reply(mac.poll(body));
-        if(url==='/mac-worker/report')return reply(mac.report(body));
-        if(url==='/mac-worker/prepare-ipa'){
-          check(macDeploy,'IPA-Verteilung nicht konfiguriert.',503);
-          const a=mac.prepareArtifact(body);
-          return reply(await macDeploy.prepare(body.id,a.size));
-        }
-        if(url==='/mac-worker/confirm-ipa'){
-          check(macDeploy,'IPA-Verteilung nicht konfiguriert.',503);
-          const a=mac.pendingArtifact(body);
-          await macDeploy.confirm(body.id,a.size);
-          mac.authenticate(req.headers.authorization);
-          mac.confirmArtifact(body);
-          return reply({ok:true});
-        }
-        check(false,'Unbekannter Pfad.',404);
       }
       if(url.startsWith('/v1/')||url==='/api/generate'){
         const token=req.headers.authorization?.match(/^Bearer (cx_[a-f0-9]{64})$/)?.[1];
@@ -287,37 +259,19 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
         return reply({session:s});
       }
       if(!sso)check(sessions.get(sid)>now(),'Anmeldung erforderlich.',401);
-      if(url.startsWith('/mac-builds/')&&sso)check(await sso.owner(req),'Nur der Bisqwitt-Owner darf Mac Builds verwalten.',403);
-      if(!post&&url==='/mac-builds/state')return reply({...mac.state(),distributionEnabled:!!macDeploy,gitEnabled:!!(gitea&&giteaWebhookSecret),gitProjects:all("SELECT project_id,full_name,branch FROM repositories WHERE provider='gitea'")});
-      if(post&&url==='/mac-builds/setup'){
-        const b=await read(req);check(gitea&&giteaWebhookSecret&&macDeploy,'Git/IPA-Verteilung nicht konfiguriert.',503);
-        check(b.confirm===true,'Ausfuehrung des Repository-Codes bestaetigen.',400);
-        const p=githubProject(b.project);check(p.provider==='gitea','Bisqwitt Git Projekt erforderlich.');
-        mac.validateSetup(p.full_name,p.branch,b.scheme,b.container);
-        await gitea.ensureHook(p.full_name,giteaWebhookSecret);
-        return reply(mac.enqueueSetup(p.full_name,p.branch,b.scheme,b.container),202);
-      }
-      if(post&&url==='/mac-builds/link'){const b=await read(req);check(gitea&&giteaWebhookSecret,'Bisqwitt Git Webhook nicht konfiguriert.',503);const p=githubProject(b.project);check(p.provider==='gitea','Bisqwitt Git Projekt erforderlich.');mac.validateLink(p.full_name,p.branch,b.macProject);await gitea.ensureHook(p.full_name,giteaWebhookSecret);return reply(mac.link(p.full_name,p.branch,b.macProject));}
-      if(post&&url==='/mac-builds/unlink'){const b=await read(req);return reply(mac.unlink(b.macProject));}
-      if(post&&url==='/mac-builds/pair'){await read(req);return reply(mac.pair(),201)}
-      if(post&&url==='/mac-builds/install'){
-        check(macDeploy,'IPA-Verteilung nicht konfiguriert.',503);
-        const b=await read(req);mac.artifact(b.id);return reply(macDeploy.issue(b.id));
-      }
-      if(post&&url==='/mac-builds/start'){const b=await read(req);return reply(mac.enqueue(b.project),202)}
       if(!post&&(url==='/api-usage'||url.startsWith('/api-usage?')))
         return reply(usage.report(new URL(url,'http://localhost').searchParams));
       if(!post&&url==='/state'){
         const giteaEnabled=!!gitea&&(!sso||await sso.owner(req));
         return reply({
-        githubEnabled:!!github,giteaEnabled,...(giteaEnabled?{iosTeamId:savedTeamId(),iosAutoBuild:!!(macDeploy&&giteaWebhookSecret&&mac.state().managedSetup)}:{}),gitBusy,projects:all('SELECT p.*,r.full_name AS repo,r.branch,r.last_push_sha,r.provider FROM projects p LEFT JOIN repositories r ON r.project_id=p.id ORDER BY p.rowid DESC'),
+        githubEnabled:!!github,giteaEnabled,...(giteaEnabled?{iosTeamId:savedTeamId(),iosAutoBuild:!!buildToken}:{}),gitBusy,projects:all('SELECT p.*,r.full_name AS repo,r.branch,r.last_push_sha,r.provider FROM projects p LEFT JOIN repositories r ON r.project_id=p.id ORDER BY p.rowid DESC'),
         folders:all('SELECT id,name,project_id,created FROM conversation_folders ORDER BY created,id'),
         threads:conversationThreads(),
         tokens:all('SELECT id,label,scope,created FROM tokens ORDER BY created DESC'),
         jobs:all('SELECT id,owner,kind,created,status,substr(title,1,100) title,project,thread,mode,detail FROM jobs ORDER BY created DESC LIMIT 100')});
       }
-      if(url.startsWith('/gitea/')&&sso)check(await sso.owner(req),'Nur der Owner darf Bisqwitt Git verwalten.',403);
-      if(!post&&url==='/gitea/repos'){check(gitea,'Bisqwitt Git nicht konfiguriert.',503);return reply({repositories:await gitea.repositories()});}
+      if(url.startsWith('/gitea/')&&sso)check(await sso.owner(req),'Nur der Owner darf Git verwalten.',403);
+      if(!post&&url==='/gitea/repos'){check(gitea,'Git nicht konfiguriert.',503);return reply({repositories:await gitea.repositories()});}
       if(!post&&url==='/github/repos'){
         check(github,'GitHub ist noch nicht konfiguriert.',503);
         return reply({repositories:await github.repositories()});
@@ -435,11 +389,8 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
             if(template){
               let setup=null,warning=null;
               try{
-                check(macDeploy&&giteaWebhookSecret,'Git/IPA-Verteilung noch nicht eingerichtet.',503);
-                mac.validateSetup(info.fullName,info.branch,template.scheme,template.container);
-                await git.ensureHook(info.fullName,giteaWebhookSecret);
-                setup=mac.enqueueSetup(info.fullName,info.branch,template.scheme,template.container);
-              }catch(error){warning=(error.status?error.message:'Webhook-Einrichtung fehlgeschlagen.')+' Projekt kann unter Mac Builds eingerichtet werden.'}
+                setup=await buildCall('setup',{repo:info.fullName,branch:info.branch,scheme:template.scheme,container:template.container});
+              }catch(error){warning=(error.status?error.message:'Webhook-Einrichtung fehlgeschlagen.')+' Projekt kann in der Lobby unter iOS Builds eingerichtet werden.'}
               return {id,bundleId:template.bundleId,setup,warning};
             }
             return {id};
@@ -457,13 +408,13 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
             const result=await gitTask(p,'github-push',{githubToken:token,fingerprint:b.fingerprint,message,author});
             check(result?.branch===p.branch&&typeof result.head==='string'&&/^[a-f0-9]{40,64}$/.test(result.head),'GitHub Push-Ergebnis ungueltig.',502);
             run('UPDATE repositories SET last_push_sha=? WHERE project_id=?',result.head,p.id);
-            if(provider==='gitea')mac.enqueueAutomatic({repo:p.full_name,branch:p.branch,sha:result.head});
+            if(provider==='gitea'&&buildToken)await buildCall('push',{repo:p.full_name,branch:p.branch,sha:result.head}).catch(()=>console.warn('Build-Meldung fehlgeschlagen. Git-Webhook bleibt aktiv.'));
             return result;
           }));
         }
         if(action==='deployment'){
           if(!p.last_push_sha)return reply({sha:null,reported:[]});
-          return reply(provider==='gitea'?{sha:p.last_push_sha,reported:mac.statusFor(p.full_name,p.last_push_sha)}:await git.deployment(p.full_name,p.last_push_sha));
+          return reply(provider==='gitea'?{sha:p.last_push_sha,reported:buildToken?await buildCall('status',{repo:p.full_name,sha:p.last_push_sha}):[]}:await git.deployment(p.full_name,p.last_push_sha));
         }
         check(false,'Unbekannter GitHub Pfad.',404);
       }
@@ -488,7 +439,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
       if(url==='/cancel'){cancel(b.id);return reply({ok:true})}
       const p=one('SELECT * FROM projects WHERE id=?',String(b.project||''));
       check(p&&allowed(p.folder)&&(remoteWorkspace||fs.realpathSync(p.folder)===p.folder),'Projektordner prüfen.');
-      if(sso&&one("SELECT 1 FROM repositories WHERE project_id=? AND provider='gitea'",p.id))check(await sso.owner(req),'Nur der Owner darf Bisqwitt Git verwalten.',403);
+      if(sso&&one("SELECT 1 FROM repositories WHERE project_id=? AND provider='gitea'",p.id))check(await sso.owner(req),'Nur der Owner darf Git verwalten.',403);
       if(url==='/diff'){
         try{
           const repo=one('SELECT full_name,branch,provider FROM repositories WHERE project_id=?',p.id);
@@ -540,19 +491,23 @@ if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename&&proces
   delete process.env.CODEX_RAILWAY_PROJECT_TOKEN;
   const githubToken=process.env.CODEX_GITHUB_TOKEN||null;
   delete process.env.CODEX_GITHUB_TOKEN;
-  const macDeployToken=process.env.MAC_DEPLOY_STORAGE_TOKEN||null;
+  const buildToken=process.env.BUILDS_API_TOKEN||null;
+  delete process.env.BUILDS_API_TOKEN;
+  delete process.env.BUILDS_MIGRATION_TOKEN;
   delete process.env.MAC_DEPLOY_STORAGE_TOKEN;
-  const giteaToken=process.env.CODEX_GITEA_TOKEN||null,giteaWebhookSecret=process.env.CODEX_GITEA_WEBHOOK_SECRET||null;
+  const giteaToken=process.env.CODEX_GITEA_TOKEN||null;
   delete process.env.CODEX_GITEA_TOKEN;delete process.env.CODEX_GITEA_WEBHOOK_SECRET;
-  const app=createHub({giteaToken,giteaWebhookSecret,macDeployToken,passcode,directory:'/data/state',workspace:'/data/projects',remoteWorkspace:useRemote,worker,ssoSecret,githubToken});
+  const app=createHub({giteaToken,buildToken,passcode,directory:'/data/state',workspace:'/data/projects',remoteWorkspace:useRemote,worker,ssoSecret,githubToken});
   app.listen(Number(process.env.PORT||8080),'0.0.0.0',()=>console.log('Codex Hub bereit'));
 }else if(process.argv[1]&&path.resolve(process.argv[1])===import.meta.filename){
   const passcode=randomBytes(18).toString('base64url');
   const port=Number(process.env.HUB_PORT||4321);
   const url='http://127.0.0.1:'+port;
-  const macDeployToken=process.env.MAC_DEPLOY_STORAGE_TOKEN||null;
+  const buildToken=process.env.BUILDS_API_TOKEN||null;
+  delete process.env.BUILDS_API_TOKEN;
+  delete process.env.BUILDS_MIGRATION_TOKEN;
   delete process.env.MAC_DEPLOY_STORAGE_TOKEN;
-  const app=createHub({macDeployToken,passcode,directory:path.resolve(import.meta.dirname,'.data')});
+  const app=createHub({buildToken,passcode,directory:path.resolve(import.meta.dirname,'.data')});
   app.listen(port,'127.0.0.1',()=>{
     console.log('Codex Hub · '+url+'\nPersönlicher Zugangscode für diesen Start:\n\n'+passcode+'\n\nFenster offen lassen. Code nicht teilen.');
     if(process.platform==='win32'&&process.argv.includes('--open'))

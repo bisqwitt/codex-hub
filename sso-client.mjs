@@ -42,11 +42,9 @@ export function createSsoClient({hubHost,check,secret,fetchAuth=fetch,clock=Date
     const data=await call('/sso/session',{grant,includeOwner:true});
     return data.authenticated===true&&data.owner===true;
   }
-  const builds='/mac-builds.html',buildCookie='__Host-bisqwitt-build-return';
-  function start(res,target){
+  function start(res){
     const verifier=fresh(),state=digest(verifier);
     cookie(res,stateCookie,verifier,300);
-    if(target===builds)cookie(res,buildCookie,state,300);
     redirect(res,lobbyOrigin+'/sso/authorize?state='+state);
   }
   async function navigation(req,res,url){
@@ -59,12 +57,10 @@ export function createSsoClient({hubHost,check,secret,fetchAuth=fetch,clock=Date
       check(valid(grant)&&Number.isFinite(expiresAt)&&expiresAt>clock(),'Ungültige Sitzung.',403);
       cookie(res,hubCookie,grant,Math.min(28800,Math.ceil((expiresAt-clock())/1000)));
       cookie(res,stateCookie,'',0);
-      const toBuilds=getCookie(req,buildCookie)===state;
-      if(toBuilds)cookie(res,buildCookie,'',0);
-      redirect(res,hubOrigin+(toBuilds?builds:'/'));
+      redirect(res,hubOrigin+'/');
       return true;
     }
-    if(req.method==='GET'&&(url==='/'||url===builds)&&!(await authenticated(req,url))){start(res,url);return true}
+    if(req.method==='GET'&&url==='/'&&!(await authenticated(req,'/'))){start(res);return true}
     return false;
   }
   async function logout(req,res){

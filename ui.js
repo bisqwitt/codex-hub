@@ -146,7 +146,7 @@ function renderProjectList(s){
  $('newProject').disabled=$('importGitProject').disabled=$('importGithubProject').disabled=!!s.gitBusy;
  const list=s.projects.filter(p=>(p.name+' '+(p.repo||'')).toLowerCase().includes(query));
  $('projectList').innerHTML=list.map(p=>{
-   const provider=p.provider==='gitea'?'Bisqwitt Git':p.repo?'GitHub':'Lokaler Ordner';
+   const provider=p.provider==='gitea'?'Git':p.repo?'GitHub':'Lokaler Ordner';
    const repo=p.repo||p.folder||'';
    return '<button type="button" class="project-card" data-project="'+p.id+'"><span class="project-icon" aria-hidden="true">'+(p.repo?'⌘':'▤')+'</span><span class="project-card-body"><strong>'+esc(p.name)+'</strong><small>'+esc(repo)+'</small><span class="project-card-meta">'+esc(provider)+(p.branch?' · '+esc(p.branch):'')+'</span></span><span class="card-arrow" aria-hidden="true">→</span></button>';
  }).join('')||'<div class="empty-panel">'+(query?'Keine passenden Projekte.':'Erstelle ein Projekt oder importiere ein Repository.')+'</div>';
@@ -201,7 +201,7 @@ async function refresh(){
  $('githubImport').textContent=folder?'Repository verbinden':'GitHub importieren';
  $('githubImport').disabled=!!gitLocked;
  $('repoBranch').hidden=!linked;
- $('repoBranch').textContent=linked?(project.provider==='gitea'?'Bisqwitt Git / ':'')+project.branch:'';
+ $('repoBranch').textContent=linked?(project.provider==='gitea'?'Git / ':'')+project.branch:'';
  for(const id of ['githubPull','githubPush','githubDeployment']){
    $(id).hidden=!linked;$(id).disabled=!!gitLocked||(id==='githubPush'&&pushPending);
  }
@@ -483,7 +483,7 @@ bind('recent',e=>{
  if(data.move)return showMoveForm(data.move);
  if(data.thread||data.job)return select(data.thread||data.job);
 });
-bind('add',()=>{if(!state?.giteaEnabled)return show('Projekt hinzufuegen');show('Neues Bisqwitt Git Projekt','');$('output').hidden=$('copy').hidden=true;$('giteaCreateForm').hidden=false;$('giteaTeamId').value=state.iosTeamId||'';renderCreateType();});
+bind('add',()=>{if(!state?.giteaEnabled)return show('Projekt hinzufuegen');show('Neues Git Projekt','');$('output').hidden=$('copy').hidden=true;$('giteaCreateForm').hidden=false;$('giteaTeamId').value=state.iosTeamId||'';renderCreateType();});
 bind('close',()=>$('modal').close());
 $('modal').onclose=()=>{folderDialog=moveDialog=null;$('output').textContent=''};
 bind('copy',async()=>{await navigator.clipboard.writeText($('output').textContent);$('warning').textContent='Kopiert'});
@@ -500,7 +500,7 @@ function renderCreateType(){
  $('giteaIosFields').hidden=$('giteaBundle').hidden=!ios;
  $('giteaAppName').required=$('giteaTeamId').required=ios;
  $('giteaName').pattern=ios?'[a-z0-9][a-z0-9-]{0,62}':'[A-Za-z0-9][A-Za-z0-9_.-]*';
- $('giteaCreateHint').textContent=ios?'Erstellt ein privates Repository mit SwiftUI-Projekt und richtet automatische Mac-Builds ein.':'Erstellt ein privates Repository in Bisqwitt Git.';
+ $('giteaCreateHint').textContent=ios?'Erstellt ein privates Repository mit SwiftUI-Projekt und richtet automatische Mac-Builds ein.':'Erstellt ein privates Repository in Git.';
  $('giteaIosHint').textContent=state?.iosAutoBuild?'Der Mac-Worker richtet das Projekt ein und startet den ersten Build.':'Das iOS-Projekt wird erstellt; Mac-Worker bzw. IPA-Verteilung muss noch eingerichtet sein.';
  $('giteaBundle').textContent='Bundle Identifier: dev.bisqwitt.'+($('giteaName').value||'…');
 }
@@ -518,7 +518,7 @@ bind('giteaCreateForm',async()=>{
    $('warning').textContent=ios?'SwiftUI-Projekt und Mac-Build werden eingerichtet ...':'Repository wird erstellt ...';
    const {id,setup,warning}=await api('/gitea/create',{name:$('giteaName').value,type,...(ios?{appName:$('giteaAppName').value,teamId:$('giteaTeamId').value.trim().toUpperCase(),confirm:true}:{})});
    if(activeFolder)await api('/folders/link',{id:activeFolder,project:id});$('giteaCreateForm').reset();lastAutoRepo='';$('modal').close();await startConversation(activeFolder,id);if(!activeFolder){$('projects').value=id;await refresh()}
-   if(ios)message(setup?'iOS-Projekt erstellt. Erster Build wartet unter Mac Builds.':warning||'iOS-Projekt erstellt. Mac Builds einrichten.');
+   if(ios)message(setup?'iOS-Projekt erstellt. Erster Build wartet in der Lobby unter iOS Builds.':warning||'iOS-Projekt erstellt. iOS Builds in der Lobby einrichten.');
  }finally{button.disabled=false}
 });
 let importProvider='github';
@@ -534,7 +534,7 @@ function renderRepos(){
 async function openRepoImport(provider){
  importProvider=provider;const result=await api('/'+provider+'/repos');
  repoChoices=result.repositories;
- show(activeFolder?'Repository mit Projektordner verbinden':(provider==='gitea'?'Bisqwitt Git Repository importieren':'GitHub-Repository importieren'),'');
+ show(activeFolder?'Repository mit Projektordner verbinden':(provider==='gitea'?'Git Repository importieren':'GitHub-Repository importieren'),'');
  $('output').hidden=$('copy').hidden=true;
  $('githubForm').hidden=false;$('repoSearch').value='';renderRepos();
 }

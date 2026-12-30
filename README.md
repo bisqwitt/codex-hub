@@ -150,106 +150,11 @@ Bei Railway mit separater Sandbox muss zusätzlich zur Hub-Version der Worker in
 
 API-Aufträge (`ask` und `tests`, einschliesslich /api/generate und /v1/jobs) verwenden fest GPT-6.2 Sol (`gpt-6.2-sol`) mit Reasoning Effort `medium`. API-Aufrufer können diese Einstellung nicht überschreiben. Die Modellauswahl im normalen Chat bleibt unabhängig.
 
-## Mac Build Worker (private iOS builds)
+## Git und iOS Builds
 
-The Mac worker connects outbound via HTTPS to Codex Hub. No inbound port or SSH
-is required. Only the owner of Bisqwitt Hub may manage Mac builds in SSO mode;
-deploy the matching Bisqwitt Hub owner-claim update first.
-Existing Railway Codex and Git tasks continue to run as before.
-
-1. On the Mac, install Node.js 22 or newer and Xcode; confirm
-   `node --version` and `xcodebuild -version`. Open Xcode once and complete its
-   initial setup. Keep the Mac awake and connected to the internet.
-2. In Codex Hub, open **Mac Builds**, create a worker token, and copy it privately.
-   On the Mac, open Terminal and run:
-
-   ```sh
-   umask 077
-   mkdir -p ~/.bisqwitt-mac-worker
-   cd ~/.bisqwitt-mac-worker
-   curl --fail --silent --show-error https://codex-hub.bisqwitt.dev/mac-worker.mjs -o mac-worker.mjs
-   read -rs 'WORKER_TOKEN?Worker token: '; echo
-   printf '%s\n' "$WORKER_TOKEN" > token
-   unset WORKER_TOKEN
-   ```
-
-   The read command assumes macOS's default zsh. Never paste the token into a
-   chat, command argument, or Git repository.
-
-3. Create a test config first:
-
-   ```sh
-   cat > config.json <<'JSON'
-   {"projects":[{"id":"test","name":"Mac connection test","directory":"/tmp","commands":[["/usr/bin/sw_vers"]]}]}
-   JSON
-   node mac-worker.mjs
-   ```
-
-   In the Hub, check that the worker is online and start the connection test.
-   Leave the process running for now. Stop it with Ctrl+C before editing the config.
-4. Configure a real project using its local absolute Git clone directory and
-   locally approved executables in the commands array. For example, use
-   `["/usr/bin/git","pull","--ff-only"]` followed by an absolute path to a
-   locally reviewed build/distribution script. The Hub never sends shell commands,
-   paths or arguments to the Mac. Do not use sudo or grant full disk access.
-5. For native iOS, register your iPhone UDID in the Apple Developer portal,
-   configure the correct signing team and bundle ID in Xcode, and manually
-   verify an archive/export as an Ad Hoc / Release Testing signed IPA once.
-   Save Xcode's generated ExportOptions.plist and use it in the local script
-   (`xcodebuild archive`, then `xcodebuild -exportArchive`). Configure a private
-   distribution route, e.g. Firebase App Distribution using a dedicated
-   service account credential stored outside the project.
-   Verify installation on your phone before automating it.
-
-The first version supports explicit manual build requests. Automatic Git-push
-triggers, automatic startup and live terminal/development on the Mac are not
-included yet. Build output stays on the Mac; the Hub shows status and step number.
-The worker stops accepting new requests when disconnected; an already started
-local process may continue. If a connection is lost, inspect the Mac before
-starting another build. Token rotation revokes the preceding worker token.
-
-### OTA distribution via Bisqwitt Storage
-
-Set the same separate random 64-hex MAC_DEPLOY_STORAGE_TOKEN on the
-Codex Hub and Storage Railway services. Do not use or expose the Mac worker
-token here. Deploy Storage first, then Codex Hub. Update mac-worker.mjs on
-the Mac from the existing download URL without replacing the token file.
-
-Add an optional "ipa" property to a locally configured project in config.json,
-pointing at the signed IPA after the configured commands finish. The worker
-extracts app name, bundle ID and build number, requests a private upload
-signature, sends the IPA directly to the bucket and confirms its size.
-Successful jobs have an Install on iPhone button. It creates a signed
-10-minute web install link; its manifest provides a short-lived S3 download
-URL. iOS still prompts the user to confirm installation. A registered,
-correctly provisioned iPhone is required.
-
-For a first test, use a known exported IPA and a harmless command such as
-/usr/bin/sw_vers, then replace the command list with archive/export commands
-using the project's scheme and the known working ExportOptions.plist.
-A build job without an "ipa" property still works as before.
-No automatic build-artifact retention is configured yet.
-
-## Bisqwitt Git und automatische iOS-Builds
-
-- In Gitea unter Settings / Applications einen Token des Benutzers `bisqwitt` mit `write:repository` und `read:user` erstellen. Private Repositories muessen erlaubt sein.
-- Den Token im Railway-Service Codex Hub als `CODEX_GITEA_TOKEN` hinterlegen. Ein separates dauerhaftes Webhook-Secret wird im Hub-State generiert; optional kann `CODEX_GITEA_WEBHOOK_SECRET` vorgegeben werden.
-- Im Hub legt **+ Projekt** ein privates, initialisiertes Repository auf Bisqwitt Git an. **Bisqwitt Git importieren** verbindet bestehende Repositories. GitHub-Projekte bleiben unveraendert.
-- Auf dem Mac das private Repository einmalig klonen/verbinden, einen Git-Token mit Leseberechtigung im macOS-Schluesselbund speichern und eine saubere Checkout des richtigen Branches sicherstellen. Xcode-Signierung und IPA-Build-Skript einmalig konfigurieren.
-- Die aktuelle mac-worker.mjs vom Hub herunterladen. Im vorhandenen Projekt-Eintrag in config.json das Feld `"git": {"repo":"bisqwitt/mise","branch":"main","remote":"bisqwitt"}` ergaenzen (Remote-Name ggf. anpassen). Worker neu starten. Der Remote muss HTTPS auf git.bisqwitt.dev nutzen.
-- Im Hub unter **Mac Builds** das importierte Git-Projekt und sein konfiguriertes Mac-Projekt auswaehlen und **Push-Build aktivieren**. Das registriert einen signierten Gitea-Push-Webhook.
-- Ein Push auf den verbundenen Branch erzeugt einen dauerhaften Build-Auftrag. Der Worker prueft die Commit-ID und aktualisiert den sauberen Checkout nur per Fast-Forward. Anschliessend fuehrt er das lokal autorisierte Build-Skript aus, laedt eine frische IPA hoch und zeigt den Installationsbutton an. Ein spaeterer Push kann einen frueheren Auftrag ueberholen; in diesem Fall wird der alte Commit nicht gebaut. Installation auf dem iPhone erfolgt per Antippen, nicht still im Hintergrund.
-
-### iOS-Projekte automatisch in Mac Builds einrichten
-
-- Einmalig den aktuellen Mac-Worker herunterladen und den launchd-Dienst neu starten. Vorhandene manuelle config.json-Projekte bleiben erhalten.
-- Ein Repository im Codex Hub erstellen oder importieren. Im Bereich **Mac Builds > iOS-Projekt einrichten** das Repository auswählen und der Ausführung des vertrauenswürdigen Projektcodes zustimmen.
-- Der Mac klont das Repository in einen separaten Checkout unter `~/.bisqwitt-mac-worker/managed`. Git-Zugriff verwendet den bestehenden macOS-Schlüsselbund für den Benutzer `bisqwitt` und HTTPS. Falls noch kein Git-Token gespeichert ist, muss dieser einmalig im Schlüsselbund hinterlegt werden. Der Hub überträgt seinen Gitea-Token nicht an den Mac.
-- Der Worker erkennt Xcode-Workspace/Projekt und iOS-App-Scheme; bei Mehrdeutigkeit kann ein relativer .xcodeproj/.xcworkspace-Pfad und Scheme im Formular vorgegeben werden. Nur iOS-App-Schemes werden registriert, keine beliebigen Befehle. Nach erfolgreicher Einrichtung aktiviert der Hub den Push-Webhook und stellt den ersten Build in die Warteschlange.
-- Verwaltete Projekte verwenden den festen Xcode-Archive- und Release-Testing-Exportprozess mit automatischer Signierung. Apple-Developer-Team, Zertifikate, Geräte und gegebenenfalls Berechtigungen müssen im Xcode-Projekt bzw. auf dem Mac vorhanden sein. Andere Build-Frameworks und manuelle Signing-Profile werden in diesem Modus nicht automatisch eingerichtet; dafür bleiben die bisherigen lokalen Worker-Einträge verfügbar.
-- Fehlgeschlagene Einrichtungen lassen sich mit korrigiertem Scheme/Projektpfad erneut einreichen. Bestehende manuell konfigurierte App-Repositories können wie bisher verknüpft werden, statt einen zweiten Checkout zu erzeugen.
+CODEX_GITEA_TOKEN bleibt für die Git-Verwaltung im Codex Hub. Die Lobby betreibt https://bisqwitt.dev/builds und verwaltet die Webhooks. Für automatische Einrichtung und Statusabfragen BUILDS_API_TOKEN mit demselben separaten 64-stelligen Hex-Wert wie in der Lobby konfigurieren. Bei der Umstellung die Anleitung im Lobby-README befolgen und vor dem erneuten Start des Workers die bestehenden Build-Tabellen mit node /app/migrate-builds.mjs übertragen.
 
 ### Neue SwiftUI-App direkt aus Codex Hub
 
 Unter **+ Projekt** den Typ **iOS-App (SwiftUI)** wählen, einen App-Namen und beim ersten Mal die zehnstellige Apple Team ID eingeben. Der Repository-Name wird vorgeschlagen; aus ihm wird der Bundle Identifier `dev.bisqwitt.<repository-name>` gebildet. Die Team ID (kein Zugangstoken) wird im Hub-State gespeichert.
-Der Hub erstellt ein privates Repository und schreibt das Xcode-Projekt, ein geteiltes Scheme, die SwiftUI-Startansicht und .gitignore in einem Commit. Das Projekt verwendet iOS 17 als Mindestversion, automatische Apple-Signierung und die konfigurierte Team ID. Danach wird das Repository in die Sandbox importiert und bei verfügbarem Mac-Setup der erste Build inklusive Push-Webhook eingeplant. Ist der Worker veraltet oder eine Infrastrukturkomponente fehlt, bleibt das Projekt erhalten; die Einrichtung kann in Mac Builds nachgeholt werden. Nicht-iOS-Projekte bleiben unverändert.
+Der Hub erstellt ein privates Repository und schreibt das Xcode-Projekt, ein geteiltes Scheme, die SwiftUI-Startansicht und .gitignore in einem Commit. Das Projekt verwendet iOS 17 als Mindestversion, automatische Apple-Signierung und die konfigurierte Team ID. Danach wird das Repository in die Sandbox importiert und bei verfügbarem Mac-Setup der erste Build inklusive Push-Webhook eingeplant. Ist der Worker veraltet oder eine Infrastrukturkomponente fehlt, bleibt das Projekt erhalten; die Einrichtung kann in der Lobby unter iOS Builds nachgeholt werden. Nicht-iOS-Projekte bleiben unverändert.

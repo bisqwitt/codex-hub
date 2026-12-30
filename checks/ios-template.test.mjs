@@ -27,7 +27,13 @@ test('SwiftUI template consists of complete Xcode project, shared scheme, source
 test('Hub creates iOS template in one Gitea commit, saves team and automatically queues only iOS setup',async t=>{
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'hub-ios-template-')),code='test-code-abcdefghijklmnop';
   const calls=[],workerCalls=[];
-  const hub=createHub({directory,workspace:'/data/projects',remoteWorkspace:true,passcode:code,giteaToken:'test-token',giteaWebhookSecret:'test-secret',macDeployToken:'a'.repeat(64),
+  const hub=createHub({directory,workspace:'/data/projects',remoteWorkspace:true,passcode:code,giteaToken:'test-token',buildToken:'a'.repeat(64),
+    buildFetch:async(url,o)=>{
+      assert.equal(url,'https://bisqwitt.dev/internal/builds/setup');
+      assert.equal(o.headers.Authorization,'Bearer '+'a'.repeat(64));
+      const body=JSON.parse(o.body);calls.push({url,body});
+      return Response.json({id:'build'});
+    },
     giteaFetch:async(url,options)=>{
       const body=options.body===undefined?null:JSON.parse(options.body);calls.push({url,method:options.method,body});
       if(url.endsWith('/user/repos'))return new Response(JSON.stringify({full_name:'bisqwitt/'+body.name,default_branch:'main',private:true}));
@@ -42,8 +48,6 @@ test('Hub creates iOS template in one Gitea commit, saves team and automatically
     return new Promise((resolve,reject)=>{const req=request({hostname:'127.0.0.1',port:hub.address().port,path:route,method:data===undefined?'GET':'POST',headers:{Host:'codex-hub.bisqwitt.dev','X-Forwarded-Proto':'https',Origin:'https://codex-hub.bisqwitt.dev','Content-Type':'application/json',...(session?{'X-Hub-Session':session}:{}),...headers}},async res=>{let s='';for await(const b of res)s+=b;resolve({status:res.statusCode,...JSON.parse(s)})});req.on('error',reject);req.end(JSON.stringify(data));});
   }
   session=(await api('/login',{code})).session;
-  const {token}=await api('/mac-builds/pair',{}),auth={Authorization:'Bearer '+token};
-  await api('/mac-worker/poll',{projects:[],managedSetup:true},auth);
   assert.equal((await api('/gitea/create',{type:'ios',name:'invalid-team',appName:'Test',teamId:'wrong',confirm:true})).status,400);
   assert.equal(calls.length,0);
   const first=await api('/gitea/create',{type:'ios',name:'my-app',appName:'Meine App',teamId:'A1B2C3D4E5',confirm:true});
@@ -60,7 +64,7 @@ test('Hub creates iOS template in one Gitea commit, saves team and automatically
   const generic=await api('/gitea/create',{type:'generic',name:'web-app'});
   assert.equal(generic.status,201);assert.equal(generic.setup,undefined);
   assert.equal(calls.filter(c=>c.url.endsWith('/contents')).length,2);
-  const {job}=await api('/mac-worker/poll',{projects:[],managedSetup:true},auth);
-  assert.equal(job.kind,'setup');assert.equal(job.setup_path,'App.xcodeproj');assert.equal(job.setup_scheme,'my-app');
+  const jobs=calls.filter(c=>c.url.endsWith('/setup'));
+  assert.equal(jobs.length,2);assert.equal(jobs[0].body.container,'App.xcodeproj');assert.equal(jobs[0].body.scheme,'my-app');
 });
 
