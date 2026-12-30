@@ -29,6 +29,16 @@ test('Hub creates and connects a Gitea project, leaves builds to the lobby',asyn
     giteaFetch:async(url,options)=>{calls.push({url,options});return new Response(JSON.stringify(url.endsWith('/hooks')&&options.method==='GET'?[]:repoInfo))},
     worker:async task=>{
       tasks.push(task);
+      if(task.kind==='chat'&&task.input==='Arbeite mit dem neuesten Stand'){
+        const rpc=(method,params={})=>api('/internal/agent/git',{jsonrpc:'2.0',id:1,method,params},{authorization:'Bearer '+task.gitToolKey});
+        assert.ok((await rpc('initialize')).result.capabilities.tools);
+        assert.equal((await rpc('tools/list')).result.tools[0].name,'git_pull');
+        assert.equal((await rpc('tools/call',{name:'git_pull',arguments:{repo:'other/repo'}})).error.code,-32602);
+        const pull=()=>rpc('tools/call',{name:'git_pull',arguments:{}});
+        const result=await pull();
+        assert.equal((await pull()).result.isError,true);
+        return result.result.content[0].text;
+      }
       if(task.kind==='chat')return 'Fertig';
       if(task.kind==='github-pull'){
         if(blocked)throw Error('GitHub Pull blockiert: Es gibt ungesicherte Aenderungen.');
@@ -73,6 +83,20 @@ test('Hub creates and connects a Gitea project, leaves builds to the lobby',asyn
   assert.equal(tasks.at(-2).repo,repo);
   assert.match(tasks.at(-1).input,/ändere das Design/);
   assert.ok(!JSON.stringify(tasks.at(-1)).includes('test-token'));
+  const agent=await api('/chat',{project:p.id,prompt:'Arbeite mit dem neuesten Stand'});
+  let finished;
+  for(let i=0;i<100;i++){
+    finished=await api('/job/'+agent.id);
+    if(finished.status!=='running')break;
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.equal(finished.status,'done',JSON.stringify(finished));
+  assert.match(finished.answer,/Git-Pull erfolgreich/);
+  assert.deepEqual(tasks.slice(-2).map(t=>t.kind),['chat','github-pull']);
+  assert.equal(tasks.at(-1).repo,repo);
+  assert.ok(!JSON.stringify(tasks.at(-2)).includes('test-token'));
+  const expired={authorization:'Bearer '+tasks.at(-2).gitToolKey};
+  assert.equal((await api('/internal/agent/git',{method:'tools/list'},expired)).status,401);
   blocked=true;
   const failed=await chat('/pull: ändere das Design');
   assert.equal(failed.status,'error');

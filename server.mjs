@@ -145,9 +145,31 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
   function gitTask(p,kind,extra={},signal=AbortSignal.timeout(180000)){
     return worker({kind,repo:p.full_name,branch:p.branch,...(p.provider==='gitea'?{provider:'gitea',gitUsername:'bisqwitt'}:{}),...extra},signal,()=>{});
   }
+  let activeGit=null;
+  async function agentChat(task,signal,update){
+    if(!remoteWorkspace||!one('SELECT 1 FROM repositories WHERE project_id=?',task.project))
+      return worker(task,signal,update);
+    const session={key:random(),signal,task,update,pending:null,used:false};
+    activeGit=session;
+    try{
+      return await worker({...task,gitToolKey:session.key},signal,update);
+    }finally{
+      activeGit=null;
+      // Keep the job lock until any in-flight Git operation settles.
+      if(session.pending)await session.pending.catch(()=>{});
+    }
+  }
   async function runJob(task,signal,update){
     const rest=task.kind==='chat'?afterPull(task.input):null;
-    if(rest===null)return worker(task,signal,update);
+    if(rest===null)return task.kind==='chat'?agentChat(task,signal,update):worker(task,signal,update);
+    const summary=await pullProject(task,signal,update);
+    if(!rest)return summary;
+    update(summary);
+    const answer=await worker({...task,input:summary+'\nDer Hub hat den Pull bereits ausgeführt. Führe keinen weiteren Pull aus. Folgeauftrag:\n'+rest},signal,update);
+    return summary+'\n\n'+answer;
+  }
+  async function pullProject(task,signal,update){
+    signal.throwIfAborted();
     // pump already owns the queue lock, so manual Git actions cannot overlap this pair.
     let p;
     try{p=githubProject(task.project)}catch{throw Error('Codex Hub: Dieses Projekt ist nicht mit Git verbunden. Bitte zuerst das Repository importieren.')}
@@ -165,11 +187,7 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
     signal.throwIfAborted();
     if(result?.branch!==p.branch||!/^[a-f0-9]{40,64}$/.test(result.head)||result.dirty||result.behind)
       throw Error('Codex Hub: Projektstand nach dem Pull konnte nicht bestätigt werden.');
-    const summary='Git-Pull erfolgreich · '+p.full_name+' · '+p.branch+' · '+result.head.slice(0,9);
-    if(!rest)return summary;
-    update(summary);
-    const answer=await worker({...task,input:summary+'\nDer Hub hat den Pull bereits ausgeführt. Führe keinen weiteren Pull aus. Folgeauftrag:\n'+rest},signal,update);
-    return summary+'\n\n'+answer;
+    return 'Git-Pull erfolgreich · '+p.full_name+' · '+p.branch+' · '+result.head.slice(0,9);
   }
   async function pump(){
     if(running||closing||!queue.length)return;
@@ -230,6 +248,39 @@ export function createHub({directory,passcode,worker=execute,workspace=null,remo
       }
       const url=req.url, post=req.method==='POST';
       check(post||req.method==='GET','Methode nicht erlaubt.',405);
+      if(url==='/internal/agent/git'){
+        const session=activeGit;
+        check(session&&!session.signal.aborted&&same(req.headers.authorization||'','Bearer '+session.key),'Nicht autorisiert.',401);
+        check(post,'Nur POST.',405);
+        const rpc=await read(req);
+        check(activeGit===session&&!session.signal.aborted,'Auftrag beendet.',401);
+        const {method,id,params}=rpc;
+        const send=result=>reply({jsonrpc:'2.0',id,result});
+        const fail=(code,message)=>reply({jsonrpc:'2.0',id:id??null,error:{code,message}});
+        if(rpc.jsonrpc!=='2.0'||typeof method!=='string')return fail(-32600,'Invalid request');
+        if(id===undefined){res.writeHead(202);return res.end()}
+        if(method==='initialize')return send({
+          protocolVersion:['2025-03-26','2025-06-18','2025-11-25'].includes(params?.protocolVersion)?params.protocolVersion:'2025-06-18',
+          capabilities:{tools:{}},serverInfo:{name:'hub_git',version:'1.0.0'}
+        });
+        if(method==='ping')return send({});
+        if(method==='tools/list')return send({tools:[{name:'git_pull',
+          description:'Fetch and fast-forward the current project from its configured branch before editing. Refuses local changes. Available once per task.',
+          inputSchema:{type:'object',properties:{},additionalProperties:false}}]});
+        if(method!=='tools/call')return fail(-32601,'Method not found');
+        if(params?.name!=='git_pull'||Object.keys(params.arguments??{}).length)return fail(-32602,'Invalid tool or arguments');
+        const result=(text,isError=false)=>send({content:[{type:'text',text}],isError});
+        if(session.used)return result('Pull bereits angefordert.',true);
+        session.used=true;
+        session.pending=pullProject(session.task,session.signal,session.update);
+        try{
+          const summary=await session.pending;
+          session.update(summary);
+          return result(summary);
+        }catch(e){
+          return result(e.message?.startsWith('Codex Hub:')?e.message:'Pull abgebrochen.',true);
+        }
+      }
       if(!post&&['/mac-builds.html','/mac-worker.mjs'].includes(url)){
         res.writeHead(302,{Location:lobby+(url==='/mac-worker.mjs'?url:'/builds')});
         return res.end();

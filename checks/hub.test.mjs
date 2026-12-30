@@ -217,3 +217,11 @@ test('CLI JSON usage event is forwarded without changing the worker result',asyn
    else process.env.CODEX_BIN=original;
  }
 });
+
+test('Git tool is restricted to opted-in chat jobs and keeps credentials out of argv',()=>{
+  const key='f'.repeat(64);
+  const args=commandArgs({kind:'chat',gitToolKey:key},process.cwd());
+  assert.ok(args.some(a=>a.startsWith('mcp_servers.hub_git.url=')));
+  assert.ok(!args.join(' ').includes(key));
+  for(const kind of ['chat','tests','ask'])assert.ok(!commandArgs({kind},process.cwd()).join(' ').includes('hub_git'));
+});
