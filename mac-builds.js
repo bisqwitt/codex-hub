@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 async function api(route,body){
   const response=await fetch('/mac-builds/'+route,{method:body===undefined?'GET':'POST',credentials:'same-origin',
     headers:{'Content-Type':'application/json','X-Hub-Session':sessionStorage.getItem('hub')||''},body:JSON.stringify(body)});
-  if(response.status===401){location.replace('/');throw Error('Anmeldung erforderlich.')}
+  if(response.status===401){location.replace('https://bisqwitt.dev/');throw Error('Anmeldung erforderlich.')}
   const data=await response.json();
   if(!response.ok)throw Error(data.error||'Anfrage fehlgeschlagen.');
   return data;
